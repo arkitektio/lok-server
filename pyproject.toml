@@ -14,7 +14,7 @@ dependencies = [
     "daphne>=4.0.0,<5",
     "channels-redis>=4.1.0,<5",
     "django-choices-field>=2.2.2,<3",
-    "authentikate>=7.0",
+    "authentikate>=7.1",
     "ujson>=5.8.0,<6",
     "aioredis>=2.0.1,<3",
     "jsonpatch~=1.33",
@@ -22,7 +22,7 @@ dependencies = [
     # The contract an installer talks to this image through (`arkitekt-service run migrate`).
     "arkitekt-service[telemetry]>=10.0",
     "rich>=14.0.0",
-    "koherent>=4.3",
+    "koherent>=4.4",
     "django-redis>=5.4.0",
     "boto3>=1.38.9",
     "aiohttp>=3.11.18",
