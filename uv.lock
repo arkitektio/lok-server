@@ -1353,7 +1353,7 @@ wheels = [
 
 [[package]]
 name = "kante"
-version = "2.4.2"
+version = "2.4.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "channels" },
@@ -1364,9 +1364,9 @@ dependencies = [
     { name = "strawberry-graphql", extra = ["channels"] },
     { name = "strawberry-graphql-django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/88/80/418a14344bae5ec30c804d3da8ebf81c3d9276967a644db241ee30f4f20d/kante-2.4.2.tar.gz", hash = "sha256:abdaadabeffaa2092a20cfbc36b2c03bc4a5cd27b3c056ce9b9a0bd009d55986", size = 38929, upload-time = "2026-11-13T19:56:14.7Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/72/33/fbf01f621e75bb7f6055e4ca177134db92365aa30fa9d25b385bd8c4481b/kante-2.4.4.tar.gz", hash = "sha256:a2951b837cea1cd040bff7a54e8b99357d88a283d37f381b55446f101f4f88de", size = 38753, upload-time = "2026-12-03T08:41:58.343Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f9/a5/6ada678906e8315fc1f95997cc553054376c68f1d8881271b748f98856f0/kante-2.4.2-py3-none-any.whl", hash = "sha256:c2aaf004d7083f543d293259c4eccb6b35ee06381446b60ff0f066384ab34c47", size = 46277, upload-time = "2026-11-13T19:56:13.689Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/2d/63c1391c94991462b3aac10495bdc1616167abfb75c2ba1843e621b73ae3/kante-2.4.4-py3-none-any.whl", hash = "sha256:e51f3f34ed8c19401fbaf2e0354e0f006144f35318ffe5206633ca3c9a7825ac", size = 46689, upload-time = "2026-12-03T08:41:57.311Z" },
 ]
 
 [[package]]
@@ -1468,7 +1468,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "joserfc", specifier = ">=1.0.4" },
     { name = "jsonpatch", specifier = "~=1.33" },
-    { name = "kante", specifier = ">=0.16.1" },
+    { name = "kante", specifier = ">=2.4.4" },
     { name = "koherent", specifier = ">=4.4" },
     { name = "packaging", specifier = ">=24" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3" },
