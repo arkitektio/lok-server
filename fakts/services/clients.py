@@ -46,6 +46,9 @@ def hash_manifest(manifest: Manifest) -> str:
     for requirement in dumped.get("requirements") or []:
         if requirement.get("version") is None:
             requirement.pop("version", None)
+    # Likewise a manifest without setting slots.
+    if not dumped.get("settings"):
+        dumped.pop("settings", None)
     return hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
 
 
@@ -133,6 +136,7 @@ def bind_client(
     declined_requirements: list[str] | None = None,
     device_name: str | None = None,
     mandate: models.Mandate | None = None,
+    setting_picks: dict[str, int | str | None] | None = None,
 ) -> models.Client:
     """Approve a registered client: bind it to a membership and fill in the
     app side (org-scoped App/Release, node, instance mappings, scopes) in place.
@@ -249,6 +253,7 @@ def bind_client(
         organization,
         device=node,
         declined_requirements=declined_requirements,
+        setting_picks=setting_picks,
     )
 
     # What the app asks for and the organization has. A scope no service of the organization
@@ -358,6 +363,10 @@ def offer_manifest(client: models.Client, manifest: base_models.Manifest) -> str
         return MANIFEST_APPROVAL_REQUIRED
     if not {r.service for r in manifest.requirements or []} <= {
         r.service for r in approved.requirements or []
+    }:
+        return MANIFEST_APPROVAL_REQUIRED
+    if {s.key for s in manifest.settings if s.required} - {
+        s.key for s in approved.settings
     }:
         return MANIFEST_APPROVAL_REQUIRED
 

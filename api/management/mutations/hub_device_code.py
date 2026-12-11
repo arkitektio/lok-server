@@ -155,7 +155,12 @@ def _provision_hub(
         instance = fakts_models.ServiceInstance.objects.filter(
             hub=hub, instance_id=servicer.name
         ).first()
-        release = versions.release_for(service, service_manifest.version, instance)
+        release = versions.release_for(
+            service,
+            service_manifest.version,
+            instance,
+            settings=[slot.model_dump() for slot in service_manifest.settings],
+        )
         if instance is None:
             instance = fakts_models.ServiceInstance.objects.create(
                 release=release,

@@ -28,6 +28,12 @@ base_urlpatterns = [
     re_path(r"^hubhealth/$", views.HubHealthView.as_view(), name="hubhealth"),
     re_path(r"^hubdelete/$", views.HubDeleteView.as_view(), name="hubdelete"),
     re_path(r"^meshkey/$", views.MeshKeyView.as_view(), name="meshkey"),
+    re_path(r"^settings/$", views.SettingsView.as_view(), name="settings"),
+    re_path(
+        r"^servicesettings/$",
+        views.ServiceSettingsView.as_view(),
+        name="servicesettings",
+    ),
     re_path(r"^meshstart/$", views.MeshStartChallengeView.as_view(), name="meshstart"),
     re_path(
         r"^meshchallenge/$", views.MeshChallengeView.as_view(), name="meshchallenge"

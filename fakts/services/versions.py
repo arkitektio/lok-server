@@ -23,18 +23,23 @@ def release_for(
     service: "models.Service",
     version: str | None,
     instance: "models.ServiceInstance | None",
+    settings: list[dict] | None = None,
 ) -> "models.ServiceRelease":
-    """The release a hub's manifest puts an instance on.
+    """The release a hub's manifest puts an instance on, holding the manifest's setting slots.
 
     A manifest that names no version leaves a known one alone: what the service reported
     it runs outlasts an authorization by an installer that could not tell.
     """
     wanted = declared(version)
     if wanted == LOCAL and instance is not None and instance.service_id == service.pk:
-        return instance.release
-    release, _ = models.ServiceRelease.objects.get_or_create(
-        service=service, version=wanted
-    )
+        release = instance.release
+    else:
+        release, _ = models.ServiceRelease.objects.get_or_create(
+            service=service, version=wanted
+        )
+    if settings is not None and release.settings != settings:
+        release.settings = settings
+        release.save(update_fields=["settings"])
     return release
 
 

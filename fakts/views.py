@@ -1,7 +1,9 @@
 import json
 import logging
 import secrets
+import uuid
 from typing import TypeVar
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
@@ -11,7 +13,12 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import View
 from pydantic import BaseModel
 
-from authapp.bearer import InvalidBearerToken, decode_bearer_token
+from authapp.bearer import (
+    InvalidBearerToken,
+    audiences,
+    decode_access_token,
+    decode_bearer_token,
+)
 from authapp.throttle import (
     AUTHORIZATION_LIMIT_PER_MINUTE,
     is_throttled,
@@ -19,7 +26,9 @@ from authapp.throttle import (
 )
 from authapp.views import issuer_absolute_uri, issuer_base_url
 from fakts import base_models, models
-from fakts.services import clients, device_codes, github, hubs, rendering
+from fakts.services import clients, device_codes, github, hubs, rendering, service_jwt
+from fakts.services import settings as setting_services
+from karakter.models import Membership, User
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +211,10 @@ class WellKnownFakts(View):
                 hub_claim=issuer_absolute_uri(request, "fakts:hubclaim"),
                 hub_configure=_absolute_configure_url(
                     settings.DEPLOYMENT_HUB_CONFIGURE_URL, base_domain
+                ),
+                settings_endpoint=issuer_absolute_uri(request, "fakts:settings"),
+                service_settings_endpoint=issuer_absolute_uri(
+                    request, "fakts:servicesettings"
                 ),
             ).model_dump()
         )
@@ -638,6 +651,124 @@ class MeshKeyView(View):
                     ionscale_auth_key=key.key,
                     ionscale_coord_url=settings.IONSCALE_COORD_URL,
                 ).model_dump(),
+            }
+        )
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class SettingsView(View):
+    """An app's setting values: exactly the slots of its approved manifest, by its Bearer access token."""
+
+    def post(
+        self, request: HttpRequest, *args: object, **kwargs: object
+    ) -> HttpResponse:
+        try:
+            claims = decode_bearer_token(request)
+        except InvalidBearerToken as e:
+            return _error(ERROR_INVALID_GRANT, str(e), http_status=401)
+        try:
+            client = models.Client.for_token_client_id(
+                str(claims.get("client_id")),
+                models.Client.objects.select_related("membership__user"),
+            )
+        except models.Client.DoesNotExist:
+            client = None
+        if client is None or client.membership_id is None:
+            return _error(
+                ERROR_INVALID_GRANT, "No client found for this token", http_status=401
+            )
+        resolved = setting_services.resolve_client(client)
+        return JsonResponse({"values": resolved.values, "missing": resolved.missing})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class ServiceSettingsView(View):
+    """A service instance reading a user's values of the slots its release declares.
+
+    The instance signs the request (``Authorization: RekuestService <jwt>``) and sends
+    the user's access token, which must name the instance (``aud``) in its hub (``hub``).
+    """
+
+    TTL = 300
+
+    def post(
+        self, request: HttpRequest, *args: object, **kwargs: object
+    ) -> HttpResponse:
+        body = request.body
+        try:
+            service_token = service_jwt.parse(request.headers.get("Authorization"))
+        except service_jwt.ServiceTokenInvalid as e:
+            return _error(ERROR_INVALID_GRANT, str(e), http_status=401)
+        ask, err = _parse(request, base_models.ServiceSettingsRequest)
+        if err:
+            return err
+        try:
+            user_claims = decode_access_token(ask.token)
+            hub_uid = uuid.UUID(str(service_token.hub))
+            token_hub = uuid.UUID(str(user_claims.get("hub")))
+        except (InvalidBearerToken, ValueError) as e:
+            return _error(ERROR_INVALID_GRANT, f"Invalid token: {e}", http_status=401)
+
+        # A hub's uid is unique per organization: the user's token says which one.
+        instance = (
+            models.ServiceInstance.objects.select_related("hub", "release")
+            .filter(
+                instance_id=service_token.issuer,
+                hub__uid=hub_uid,
+                hub__organization_id=user_claims.get("org"),
+            )
+            .first()
+        )
+        if instance is None or not instance.public_key:
+            return _error(
+                ERROR_INVALID_GRANT, "No instance found for this token", http_status=401
+            )
+        try:
+            service_jwt.verify(
+                service_token,
+                instance.public_key,
+                method=request.method or "POST",
+                paths={
+                    request.path,
+                    request.path_info,
+                    urlparse(
+                        issuer_absolute_uri(request, "fakts:servicesettings")
+                    ).path,
+                },
+                body=body,
+            )
+        except service_jwt.ServiceTokenInvalid as e:
+            return _error(ERROR_INVALID_GRANT, str(e), http_status=401)
+
+        # Every service of the user's app is in its aud: only this one, in its own hub, may read.
+        if instance.instance_id not in audiences(user_claims) or token_hub != hub_uid:
+            return _error(
+                ERROR_ACCESS_DENIED,
+                "The user's token is not for this service",
+                http_status=403,
+            )
+        user = User.objects.filter(pk=user_claims.get("sub"), is_active=True).first()
+        if (
+            user is None
+            or not Membership.objects.filter(
+                user=user, organization_id=instance.organization_id
+            ).exists()
+        ):
+            return _error(ERROR_ACCESS_DENIED, "Unknown user", http_status=403)
+
+        try:
+            resolved = setting_services.resolve_instance(instance, user, ask.keys)
+        except KeyError as e:
+            return _error(
+                ERROR_INVALID_REQUEST,
+                f"The service declares no setting(s) {e.args[0]}",
+            )
+        return JsonResponse(
+            {
+                "values": resolved.values,
+                "missing": resolved.missing,
+                "ttl": self.TTL,
+                "version": resolved.version,
             }
         )
 

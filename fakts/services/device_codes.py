@@ -157,6 +157,7 @@ def validate_device_code(
     hub: models.Hub,
     device_name: str | None = None,
     declined_requirements: list[str] | None = None,
+    setting_picks: dict[str, int | str | None] | None = None,
 ) -> models.DeviceCode:
     """Approve a device code: bind the staged (registered-at-start) client to
     the approving user's membership in place.
@@ -196,6 +197,7 @@ def validate_device_code(
         hub=hub,
         declined_requirements=declined_requirements,
         device_name=device_name,
+        setting_picks=setting_picks,
     )
 
     device_code.organization = organization

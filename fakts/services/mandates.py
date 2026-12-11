@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from fakts import enums, models
 from fakts.base_models import MandateKeyGrantRequest, MandatePin, MandatePinMismatch
+from fakts.services.settings import SettingUnbound, assert_pin_bindable
 from karakter import models as karakter_models
 from karakter.hashers import hash_device_id
 from karakter.scopes import LOK_SCOPES
@@ -407,6 +408,10 @@ def issue_mandate(
             claimant=claimant,
             expires_at=expires_at,
         )
+        try:
+            assert_pin_bindable(pin, grantor)
+        except SettingUnbound as e:
+            raise MandateError(str(e)) from e
 
         mandate = models.Mandate(
             membership=grantor,

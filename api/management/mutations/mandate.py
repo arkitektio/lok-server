@@ -17,7 +17,7 @@ from api.management.authz import (
     is_owner_or_admin,
 )
 from fakts import models as fakts_models
-from fakts.base_models import MandatePin, RequirementPin
+from fakts.base_models import MandatePin, RequirementPin, SettingPin
 from fakts.services import mandates as services
 from karakter import models
 
@@ -26,6 +26,15 @@ from karakter import models
 class ManagementRequirementPinInput:
     key: str
     service: str
+
+
+@kante.input
+class ManagementSettingPinInput:
+    key: str
+    kind: str | None = None
+    required: bool = strawberry.field(
+        default=False, description="Refuse the key unless the slot binds automatically."
+    )
 
 
 @kante.input
@@ -46,6 +55,10 @@ class ManagementMandatePinInput:
     requirements: list[ManagementRequirementPinInput] | None = strawberry.field(
         default=None,
         description="The most requirements the app may ask for. Left out: any.",
+    )
+    settings: list[ManagementSettingPinInput] | None = strawberry.field(
+        default=None,
+        description="The most setting slots the app may declare. Left out: any.",
     )
 
 
@@ -90,6 +103,12 @@ def _pin(app: ManagementMandatePinInput | None) -> MandatePin:
             RequirementPin(key=r.key, service=r.service) for r in app.requirements
         ]
         if app.requirements is not None
+        else None,
+        settings=[
+            SettingPin(key=p.key, kind=p.kind, required=p.required)
+            for p in app.settings
+        ]
+        if app.settings is not None
         else None,
     )
 

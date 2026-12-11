@@ -74,6 +74,7 @@ MANDATE_KEYS = conf.mandate_keys
 KOMMUNITY_PARTNERS = conf.kommunity_partners
 
 OIDC_ISSUER = conf.oidc_issuer
+SETTINGS_ENCRYPTION_KEYS = [k.get_secret_value() for k in conf.settings_encryption_keys]
 # Whether advertised endpoints are anchored to the request rather than to OIDC_ISSUER.
 # See `authapp.views.discovery_anchor`.
 DISCOVERY_FOLLOWS_REQUEST = conf.discovery_follows_request

@@ -11,10 +11,28 @@ from api.management.authz import DENIED, assert_member_or_guest, get_or_denied
 from api.management.device_code_authz import resolve_device_code_with_proof
 from fakts import logic
 from fakts import models as fakts_models
+from fakts.services import settings as setting_services
 from karakter import models as karakter_models
 from karakter.collaboration_grants import granted_hub_ids, mesh_hub_ids
 
 logger = logging.getLogger(__name__)
+
+
+@kante.input
+class SettingBindingPickInput:
+    """What one of the app's setting slots is bound to: a value you may use, or a new one of yours."""
+
+    key: str
+    value_id: strawberry.ID | None = strawberry.field(
+        default=None, description="A value from the slot's candidates."
+    )
+    new_value: str | None = strawberry.field(
+        default=None,
+        description="A new value, stored as yours (of the slot's kind and secrecy).",
+    )
+    name: str | None = strawberry.field(
+        default=None, description="The new value's name. Left out: the slot's key."
+    )
 
 
 @kante.input
@@ -35,6 +53,10 @@ class AcceptDeviceCodeInput:
     allow_ionscale: bool = strawberry.field(
         default=True,
         description="Hand the app a pre-authorized key for the organization's mesh, if it asked for one (`requestAuthKey`).",
+    )
+    setting_bindings: list[SettingBindingPickInput] = strawberry.field(
+        default_factory=list,
+        description="Picks for the app's setting slots. A slot left out is bound automatically; one picked with neither a value nor a new value stays unbound.",
     )
 
 
@@ -91,19 +113,54 @@ def accept_device_code(
     # the race: the app got tokens without its mesh key and the key save then hit
     # a deleted row, failing this mutation after the app was already authorized.
     with transaction.atomic():
-        validate_device_code = logic.validate_device_code(
-            device_code=device_code,
-            user=user,
-            organization=organization,
-            hub=hub,
-            device_name=input.device_name,
-            declined_requirements=input.declined_requirements,
+        setting_picks = _setting_picks(
+            device_code, input.setting_bindings, user, organization
         )
+        try:
+            validate_device_code = logic.validate_device_code(
+                device_code=device_code,
+                user=user,
+                organization=organization,
+                hub=hub,
+                device_name=input.device_name,
+                declined_requirements=input.declined_requirements,
+                setting_picks=setting_picks,
+            )
+        except setting_services.SettingUnbound as e:
+            raise GraphQLError(str(e)) from e
 
         if input.allow_ionscale and device_code.request_auth_key and allow_mesh:
             _grant_mesh_key(device_code, user, organization)
 
     return validate_device_code.client
+
+
+def _setting_picks(
+    device_code: fakts_models.DeviceCode,
+    picks: list[SettingBindingPickInput],
+    user: karakter_models.User,
+    organization: karakter_models.Organization,
+) -> dict[str, int | str | None]:
+    """The picks by slot key; a new value is stored as the user's own first."""
+    slots = {slot.key: slot for slot in device_code.manifest_as_model.settings}
+    chosen: dict[str, int | str | None] = {}
+    for pick in picks:
+        slot = slots.get(pick.key)
+        if slot is None:
+            raise GraphQLError(f"The app declares no setting '{pick.key}'.")
+        if pick.new_value is not None:
+            chosen[pick.key] = setting_services.create_value(
+                organization=organization,
+                owner=user,
+                name=pick.name or slot.key,
+                kind=slot.kind,
+                secret=slot.secret,
+                text=pick.new_value,
+                created_by=user,
+            ).pk
+        else:
+            chosen[pick.key] = pick.value_id
+    return chosen
 
 
 def _grant_mesh_key(

@@ -252,6 +252,11 @@ class ServiceRelease(models.Model):
         Service, on_delete=models.CASCADE, related_name="releases"
     )
     version = fields.VersionField()
+    settings = models.JSONField(
+        default=list,
+        db_default=models.Value([], output_field=models.JSONField()),
+        help_text="The setting slots (fakts.base_models.Setting) the release's manifest declares.",
+    )
 
     class Meta:
         constraints = [
@@ -2010,3 +2015,128 @@ class AliasRule(models.Model):
                 name="alias_rule_priority_iff_ranking",
             ),
         ]
+
+
+class SettingValue(models.Model):
+    """A stored value a setting slot can be bound to: a user's own, or the organization's.
+
+    An organization value is usable by the members its access lists admit
+    (``fakts.services.settings.admits``); a user value only by its owner.
+    """
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="setting_values"
+    )
+    owner = models.ForeignKey(
+        get_user_model(),
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="setting_values",
+        help_text="The user the value belongs to. Null: an organization value.",
+    )
+    name = models.CharField(max_length=1000)
+    kind = models.CharField(
+        max_length=1000,
+        null=True,
+        blank=True,
+        help_text="A free tag (`openai`): slots of the same kind bind to it automatically.",
+    )
+    secret = models.BooleanField(default=False)
+    ciphertext = models.TextField(
+        help_text="The value, AES-GCM sealed (fakts.services.setting_crypto)."
+    )
+    last4 = models.CharField(
+        max_length=4,
+        blank=True,
+        default="",
+        help_text="The last characters of a secret value, to recognise it by.",
+    )
+    created_by = models.ForeignKey(
+        get_user_model(),
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_setting_values",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    rotated_at = models.DateTimeField(auto_now_add=True)
+    allowed_users = models.ManyToManyField(
+        get_user_model(), related_name="allowed_setting_values", blank=True
+    )
+    allowed_groups = models.ManyToManyField(
+        Group, related_name="allowed_setting_values", blank=True
+    )
+    allowed_roles = models.ManyToManyField(
+        "karakter.Role", related_name="allowed_setting_values", blank=True
+    )
+    denied_users = models.ManyToManyField(
+        get_user_model(), related_name="denied_setting_values", blank=True
+    )
+    denied_groups = models.ManyToManyField(
+        Group, related_name="denied_setting_values", blank=True
+    )
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.kind or '-'})"
+
+
+class SettingBinding(models.Model):
+    """A slot bound to a value: an app client's, or a service instance's for one user (or, null, every user)."""
+
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="setting_bindings",
+    )
+    instance = models.ForeignKey(
+        ServiceInstance,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="setting_bindings",
+    )
+    user = models.ForeignKey(
+        get_user_model(),
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="setting_bindings",
+        help_text="For an instance: the user it is bound for. Null: the admin's default for every user.",
+    )
+    key = models.CharField(max_length=1000)
+    value = models.ForeignKey(
+        SettingValue, on_delete=models.CASCADE, related_name="bindings"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    client__isnull=False, instance__isnull=True, user__isnull=True
+                )
+                | Q(client__isnull=True, instance__isnull=False),
+                name="A setting binding is a client's or an instance's",
+            ),
+            models.UniqueConstraint(
+                fields=["client", "key"],
+                condition=Q(client__isnull=False),
+                name="One binding per client and key",
+            ),
+            models.UniqueConstraint(
+                fields=["instance", "user", "key"],
+                condition=Q(instance__isnull=False, user__isnull=False),
+                name="One binding per instance, user and key",
+            ),
+            models.UniqueConstraint(
+                fields=["instance", "key"],
+                condition=Q(instance__isnull=False, user__isnull=True),
+                name="One default binding per instance and key",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key} -> {self.value_id}"

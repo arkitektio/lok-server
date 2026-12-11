@@ -475,6 +475,7 @@ list/object fields below are provisioning data applied on boot — express them 
 |---|---|---|---|---|
 | `private_key` 🔒 | `PRIVATE_KEY` | str (PEM) | **required** | OIDC/OAuth2 RSA private signing key. Lok refuses to start without it. |
 | `oidc_issuer` | `OIDC_ISSUER` | str | `http://lok` | OIDC issuer URL advertised by lok. |
+| `settings_encryption_keys` 🔒 | — (use YAML) | list[str] | `[]` | Base64 32-byte AES-GCM keys for stored setting values. The first encrypts, all decrypt (prepend to rotate). Not `SECRET_KEY`. |
 | `kontrol_frontend_url` | `KONTROL_FRONTEND_URL` | str | `/` | Base URL of the kontrol SPA. All account email links (verify-email, password reset, signup) and invite/organization redirects derive from it. Set to the deployment's frontend origin, e.g. `https://go.arkitekt.live`. |
 | `privacy_guards` | `PRIVACY_GUARDS` | str | `opt-in` | Policy for *integrated* login widgets (e.g. Google One Tap) — `strict` / `opt-in` / `disabled`. See [Integrated login widgets](#integrated-login-widgets-google-one-tap). |
 | `socialaccount_providers` | — (use YAML) | map[str, provider] | `{}` | `SOCIALACCOUNT_PROVIDERS`, keyed by provider id. Typed — see [Social login providers](#social-login-providers). |

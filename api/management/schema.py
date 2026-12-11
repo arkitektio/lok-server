@@ -9,8 +9,10 @@ from strawberry.schema.config import StrawberryConfig
 import api.management.mutations as mutations
 import api.management.types as types
 from fakts import models as fakts_models
+from fakts.base_models import Setting
 from fakts.logic import find_instance_for_requirement_and_hub
 from fakts.scalars import scalar_map as fakts_scalar_map
+from fakts.services import settings as setting_services
 from fakts.services import versions
 from karakter import link_previews
 from karakter import models as karakter_models
@@ -29,6 +31,55 @@ from .device_code_authz import resolve_device_code_with_proof
 from .extensions import RequireAuthenticationExtension
 from .scalars import scalar_map as management_scalar_map
 from .types import ManagementUser
+
+
+def _setting_candidate(
+    value: fakts_models.SettingValue,
+) -> types.SettingCandidate:
+    return types.SettingCandidate(
+        id=strawberry.ID(str(value.pk)),
+        name=value.name,
+        kind=value.kind,
+        secret=value.secret,
+        last4=value.last4 if value.secret else None,
+        value=None if value.secret else setting_services.plaintext(value),
+        organization_value=value.owner_id is None,
+    )
+
+
+def _setting_preview(
+    slot: Setting,
+    instance: fakts_models.ServiceInstance | None,
+    user: karakter_models.User,
+    organization: karakter_models.Organization,
+) -> types.PotentialSettingBinding:
+    """What approval binds ``slot`` to: a service slot's existing binding, else the auto-pick."""
+    bound = (
+        setting_services.instance_binding(instance, user, slot.key)
+        if instance is not None
+        else None
+    )
+    pick = (
+        setting_services.Pick(bound.value)
+        if bound is not None
+        else setting_services.auto_pick(slot, user, organization)
+    )
+    return types.PotentialSettingBinding(
+        key=slot.key,
+        kind=slot.kind,
+        description=slot.description,
+        secret=slot.secret,
+        optional=slot.optional,
+        has_default=slot.default is not None,
+        service_instance=instance,
+        candidates=[
+            _setting_candidate(v)
+            for v in setting_services.usable_values(user, organization, slot.kind)
+        ],
+        picked=_setting_candidate(pick.value) if pick.value is not None else None,
+        ambiguous=pick.ambiguous,
+        blocks=slot.required and pick.value is None,
+    )
 
 
 @strawberry.type
@@ -64,6 +115,8 @@ class Query:
     roles: list[types.ManagementRole] = kante.django_field()
     hubs: list[types.ManagementHub] = kante.django_field()
     ionscale_auth_keys: list[types.ManagementIonscaleAuthKey] = kante.django_field()
+    setting_values: list[types.ManagementSettingValue] = kante.django_field()
+    setting_bindings: list[types.ManagementSettingBinding] = kante.django_field()
 
     @kante.django_field()
     def social_account(
@@ -212,18 +265,38 @@ class Query:
                 node_id=hash_device_id(manifest.device_id, hub_obj.organization),
             ).first()
 
+        slots = [
+            _setting_preview(slot, None, user, hub_obj.organization)
+            for slot in manifest.settings
+        ]
+        errors += [
+            f"The app needs a value for the setting '{p.key}'."
+            for p in slots
+            if p.blocks
+        ]
+
         if not manifest.requirements:
             return types.ValidationResult(
-                valid=True,
+                valid=not errors,
                 mappings=[],
-                reason="Manifest has no requirements",
+                reason="\n".join(errors) if errors else "Manifest has no requirements",
                 existing_device=existing_device,
+                settings=slots,
             )
 
         for req in manifest.requirements:
             try:
                 instance = find_instance_for_requirement_and_hub(req, user, hub=hub_obj)
                 if instance:
+                    for slot in setting_services.slots_of(instance.release.settings):
+                        preview = _setting_preview(
+                            slot, instance, user, hub_obj.organization
+                        )
+                        slots.append(preview)
+                        if preview.blocks and not req.optional:
+                            errors.append(
+                                f"The service '{instance.instance_id}' needs a value for the setting '{slot.key}'."
+                            )
                     mappings.append(
                         types.PotentialMapping(
                             service_instance=instance,
@@ -261,6 +334,7 @@ class Query:
             mappings=mappings,
             reason="\n".join(errors) if errors else "All requirements satisfied.",
             existing_device=existing_device,
+            settings=slots,
         )
 
     @kante.django_field()
@@ -513,6 +587,30 @@ class Query:
 
 @strawberry.type
 class Mutation:
+    create_setting_value = strawberry_django.mutation(
+        resolver=mutations.create_setting_value,
+        description="Store a value setting slots can be bound to: yours, or (owners and admins) the organization's.",
+    )
+    update_setting_value = strawberry_django.mutation(
+        resolver=mutations.update_setting_value,
+        description="Rename, re-tag or rotate a stored setting value.",
+    )
+    delete_setting_value = strawberry_django.mutation(
+        resolver=mutations.delete_setting_value,
+        description="Delete a stored setting value and every binding to it.",
+    )
+    set_setting_value_access = strawberry_django.mutation(
+        resolver=mutations.set_setting_value_access,
+        description="Set who of the organization may use one of its setting values. Owners and admins only.",
+    )
+    set_setting_binding = strawberry_django.mutation(
+        resolver=mutations.set_setting_binding,
+        description="Bind a setting slot of an app client, or of a service instance for a user or every user.",
+    )
+    clear_setting_binding = strawberry_django.mutation(
+        resolver=mutations.clear_setting_binding,
+        description="Unbind a setting slot.",
+    )
     create_organization = strawberry_django.mutation(
         resolver=mutations.create_organization,
     )

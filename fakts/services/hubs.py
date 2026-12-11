@@ -137,6 +137,7 @@ def ensure_hub_mandates(
     """
     from fakts.base_models import MandatePin
     from fakts.services import mandates
+    from fakts.services.settings import SettingUnbound, assert_pin_bindable
 
     issued = []
     for request in manifest.clients:
@@ -150,6 +151,10 @@ def ensure_hub_mandates(
         if current is not None and current.key_hash == mandates.hash_key(
             request.mandate_key
         ):
+            try:
+                assert_pin_bindable(pin, grantor)
+            except SettingUnbound as e:
+                raise mandates.MandateError(str(e)) from e
             if current.membership_id != grantor.pk:
                 # Its clients act as the previous grantor: they log in again as the new one.
                 models.Client.objects.filter(mandate=current).delete()
@@ -255,6 +260,7 @@ def create_hub_from_manifest(
             models.ServiceInstance.objects.filter(
                 hub=hub, instance_id=instance_request.name
             ).first(),
+            settings=[slot.model_dump() for slot in service_manifest.settings],
         )
 
         # One service of a name per hub: configured again with another release, it is the same
@@ -748,8 +754,11 @@ def report_hub_health(
             and said.version
             and said.version != instance.release.version
         ):
+            # A release first seen in a report keeps the slots its manifest declared.
             instance.release, _ = models.ServiceRelease.objects.get_or_create(
-                service=instance.service, version=said.version
+                service=instance.service,
+                version=said.version,
+                defaults={"settings": instance.release.settings},
             )
             instance.save(update_fields=["release"])
 

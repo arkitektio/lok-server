@@ -1387,11 +1387,70 @@ class PotentialMapping:
     )
 
 
+@strawberry.type(description="A setting slot an app or service declares.")
+class ManagementSettingSlot:
+    key: str
+    kind: str | None
+    description: str | None
+    secret: bool
+    optional: bool
+    default: str | None
+
+
+def _setting_slots(raw: list[dict] | None) -> list[base_models.Setting]:
+    return [base_models.Setting.model_validate(s) for s in raw or []]
+
+
+@strawberry.type(description="A value a setting slot could be bound to.")
+class SettingCandidate:
+    id: strawberry.ID
+    name: str
+    kind: str | None
+    secret: bool
+    last4: str | None = strawberry.field(
+        description="A secret value's last characters."
+    )
+    value: str | None = strawberry.field(
+        description="A plain value itself. Null for a secret."
+    )
+    organization_value: bool = strawberry.field(
+        description="The organization's value, not your own."
+    )
+
+
+@strawberry.type(
+    description="A setting slot of the app, or of a service it maps, and what approval would bind it to."
+)
+class PotentialSettingBinding:
+    key: str
+    kind: str | None
+    description: str | None
+    secret: bool
+    optional: bool
+    has_default: bool
+    service_instance: Optional["ManagementServiceInstance"] = strawberry.field(
+        description="The service the slot belongs to. Null: the app's own slot."
+    )
+    candidates: list[SettingCandidate] = strawberry.field(
+        description="The values you may use for the slot."
+    )
+    picked: SettingCandidate | None = strawberry.field(
+        description="What is bound without a pick: the existing binding or the automatic one."
+    )
+    ambiguous: bool = strawberry.field(description="Several values fit: pick one.")
+    blocks: bool = strawberry.field(
+        description="Required and unbound: approval is refused until a value is picked or entered."
+    )
+
+
 @strawberry.type
 class ValidationResult:
     valid: bool
     reason: str | None
     mappings: list[PotentialMapping]
+    settings: list[PotentialSettingBinding] = strawberry.field(
+        default_factory=list, description="The setting slots and their bindings."
+    )
     existing_device: Optional["ManagementDevice"] = strawberry.field(
         default=None,
         description=(
@@ -1410,6 +1469,16 @@ class ValidationResult:
 )
 class ManagementServiceRelease:
     id: strawberry.ID
+
+    @strawberry_django.field(
+        description="The setting slots the release declares.", only=["settings"]
+    )
+    def settings(self, info: Info) -> list["ManagementSettingSlot"]:
+        return [
+            ManagementSettingSlot(**slot.model_dump())
+            for slot in _setting_slots(self.settings)
+        ]
+
     service: ManagementService = strawberry_django.field(
         description="The service that this release belongs to."
     )
@@ -3020,6 +3089,13 @@ class ManagementRequirementPin:
     service: str
 
 
+@strawberry.type(description="A setting slot as a mandate pins it.")
+class ManagementSettingPin:
+    key: str
+    kind: str | None
+    required: bool
+
+
 @strawberry.type(
     description="The ceiling a mandate puts on the apps that log in under it. A null field is open."
 )
@@ -3038,6 +3114,10 @@ class ManagementMandatePin:
     )
     requirements: list[ManagementRequirementPin] | None = strawberry.field(
         description="The most requirements an app may ask for. Null: any."
+    )
+    settings: list[ManagementSettingPin] | None = strawberry.field(
+        default=None,
+        description="The most setting slots an app may declare. Null: any.",
     )
 
 
@@ -3131,6 +3211,12 @@ class ManagementMandate:
             ]
             if pin.requirements is not None
             else None,
+            settings=[
+                ManagementSettingPin(key=p.key, kind=p.kind, required=p.required)
+                for p in pin.settings
+            ]
+            if pin.settings is not None
+            else None,
         )
 
     @strawberry_django.field(
@@ -3160,3 +3246,91 @@ class ManagementIssuedMandateKey:
     key: str = strawberry.field(
         description="The mandate key. Hand it to the app as FAKTS_MANDATE_KEY; lok keeps only its hash."
     )
+
+
+@strawberry_django.type(
+    fakts_models.SettingValue,
+    pagination=True,
+    description="A stored value setting slots bind to: yours, or your organization's. A secret is never shown.",
+)
+class ManagementSettingValue:
+    id: strawberry.ID
+    name: str
+    kind: str | None = strawberry_django.field(
+        description="Slots of the same kind bind to it automatically."
+    )
+    secret: bool
+    last4: str = strawberry_django.field(
+        description="A secret value's last characters, to recognise it by."
+    )
+    organization: "ManagementOrganization"
+    owner: Optional["ManagementUser"] = strawberry_django.field(
+        description="Whose value it is. Null: the organization's."
+    )
+    created_at: datetime.datetime
+    rotated_at: datetime.datetime
+    allowed_users: list["ManagementUser"]
+    allowed_groups: list["ManagementGroup"]
+    allowed_roles: list["ManagementRole"]
+    denied_users: list["ManagementUser"]
+    denied_groups: list["ManagementGroup"]
+
+    @strawberry_django.field(
+        description="A plain value itself, if you may use it (or administer it). Null for a secret."
+    )
+    def value(self, info: Info) -> str | None:
+        from fakts.services import settings as setting_services
+
+        if self.secret:
+            return None
+        user = info.context.request.user
+        if self.owner_id is None and is_owner_or_admin(user, self.organization):
+            return setting_services.plaintext(self)
+        return (
+            setting_services.plaintext(self)
+            if setting_services.admits(self, user)
+            else None
+        )
+
+    @classmethod
+    def get_queryset(
+        cls, queryset: QuerySet[fakts_models.SettingValue], info: Info
+    ) -> QuerySet[fakts_models.SettingValue]:
+        """Your own values, and the values of the organizations you are a full member of."""
+        user = info.context.request.user
+        return queryset.filter(
+            Q(owner=user)
+            | (Q(owner__isnull=True) & full_member_q("organization", user))
+        ).distinct()
+
+
+@strawberry_django.type(
+    fakts_models.SettingBinding,
+    pagination=True,
+    description="A setting slot bound to a value: an app's, or a service's for one user (or every user).",
+)
+class ManagementSettingBinding:
+    id: strawberry.ID
+    key: str
+    value: ManagementSettingValue
+    client: Optional["ManagementClient"]
+    service_instance: Optional["ManagementServiceInstance"] = strawberry_django.field(
+        field_name="instance"
+    )
+    user: Optional["ManagementUser"] = strawberry_django.field(
+        description="For a service: whose binding it is. Null: the default for every user."
+    )
+    created_at: datetime.datetime
+
+    @classmethod
+    def get_queryset(
+        cls, queryset: QuerySet[fakts_models.SettingBinding], info: Info
+    ) -> QuerySet[fakts_models.SettingBinding]:
+        """Your apps' and your own bindings; owners and admins see their organization's."""
+        user = info.context.request.user
+        return queryset.filter(
+            Q(client__membership__user=user)
+            | Q(user=user)
+            | owner_or_admin_q(user, "client__organization")
+            | owner_or_admin_q(user, "instance__organization")
+        ).distinct()

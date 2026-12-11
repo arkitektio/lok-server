@@ -7,6 +7,7 @@ then the YAML file (``config.yaml`` where the service runs by default; override 
 with a ``ValidationError`` if they are not supplied via config or environment.
 """
 
+import base64
 import datetime
 import hashlib
 import os
@@ -848,6 +849,23 @@ class Settings(ServiceSettings):
     oidc_issuer: str = Field(
         default="http://lok", description="OIDC issuer URL advertised by lok."
     )
+    settings_encryption_keys: list[SecretStr] = Field(
+        default_factory=list,
+        description="Base64 32-byte AES keys for stored settings (API keys). The first encrypts, all decrypt: prepend a new one to rotate. Empty: no setting value can be stored.",
+    )
+
+    @field_validator("settings_encryption_keys")
+    @classmethod
+    def _aes_256_keys(cls, keys: list[SecretStr]) -> list[SecretStr]:
+        for key in keys:
+            try:
+                raw = base64.b64decode(key.get_secret_value(), validate=True)
+            except ValueError as e:
+                raise ValueError("A settings encryption key is not base64.") from e
+            if len(raw) != 32:
+                raise ValueError("A settings encryption key must decode to 32 bytes.")
+        return keys
+
     discovery_follows_request: bool = Field(
         default=False,
         description="Build the endpoints the discovery documents advertise (token, "

@@ -34,8 +34,20 @@ def decode_bearer_token(request: HttpRequest) -> dict:
     if not header.startswith("Bearer "):
         raise InvalidBearerToken("Missing Bearer authorization header")
 
-    token = header[len("Bearer ") :].strip()
+    claims = decode_access_token(header[len("Bearer ") :].strip())
+    if "lok" not in audiences(claims):
+        raise InvalidBearerToken("Token is not addressed to lok")
 
+    return claims
+
+
+def audiences(claims: dict) -> list[str]:
+    aud = claims.get("aud") or []
+    return [aud] if isinstance(aud, str) else list(aud)
+
+
+def decode_access_token(token: str) -> dict:
+    """Verify one of lok's access tokens (signature, expiry, issuer) and return its claims, whatever its audience."""
     try:
         decoded = jwt.decode(token, _public_key, algorithms=["RS256"])
     except Exception as e:
@@ -48,11 +60,5 @@ def decode_bearer_token(request: HttpRequest) -> dict:
 
     if claims.get("iss") != settings.OIDC_ISSUER:
         raise InvalidBearerToken("Token was not issued by this server")
-
-    aud = claims.get("aud") or []
-    if isinstance(aud, str):
-        aud = [aud]
-    if "lok" not in aud:
-        raise InvalidBearerToken("Token is not addressed to lok")
 
     return claims

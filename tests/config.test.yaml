@@ -140,6 +140,8 @@ private_key: '-----BEGIN PRIVATE KEY-----
 
   '
 mandate_keys: []
+settings_encryption_keys:
+- H2h+uSsH/pko8xQdHJErpY9nCV7e9LJexvkMCEOIe30=
 redis:
   channel_prefix: lok
   dependency: redis

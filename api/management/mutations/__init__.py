@@ -98,9 +98,23 @@ from .role_set import (
     delete_role_set,
     update_role_set,
 )
+from .setting import (
+    clear_setting_binding,
+    create_setting_value,
+    delete_setting_value,
+    set_setting_binding,
+    set_setting_value_access,
+    update_setting_value,
+)
 from .upload import request_media_upload
 
 __all__ = [
+    "clear_setting_binding",
+    "create_setting_value",
+    "delete_setting_value",
+    "set_setting_binding",
+    "set_setting_value_access",
+    "update_setting_value",
     "create_collaboration",
     "delete_collaboration",
     "update_collaboration",

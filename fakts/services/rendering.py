@@ -196,7 +196,19 @@ def auto_compose(
     organization: models.Organization,
     device: models.Device | None = None,
     declined_requirements: list[str] | None = None,
+    setting_picks: dict[str, int | str | None] | None = None,
 ) -> models.Client:
+    """Map the requirements onto the hub's instances and bind the setting slots.
+
+    Refuses a required requirement or slot that stays unfilled, and an instance whose
+    required slots do not resolve for ``user``: no approving an app into a dead end.
+    """
+    from fakts.services import settings as setting_services
+
+    setting_services.bind_client_settings(
+        client, manifest, user, organization, setting_picks
+    )
+
     requirements = manifest.requirements
 
     if not requirements:
@@ -221,6 +233,8 @@ def auto_compose(
                     f"No instance for {req.service} in this hub."
                 )
 
+            setting_services.bind_instance_settings(instance, user, organization)
+
             models.ServiceInstanceMapping.objects.update_or_create(
                 client=client,
                 instance=instance,
@@ -229,6 +243,10 @@ def auto_compose(
             )
             statuses[req.key] = "granted"
 
+        except setting_services.SettingUnbound:
+            if not req.optional:
+                raise
+            statuses[req.key] = "unavailable"
         except Exception as e:
             if req.optional:
                 statuses[req.key] = "unavailable"

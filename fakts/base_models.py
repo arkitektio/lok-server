@@ -114,6 +114,10 @@ class WellKnownFakts(BaseModel):
     hub_configure: str | None = None
     """Absolute URL template for the hub configure page. The literal `{code}`
     placeholder is substituted by the client with the hub device code."""
+    settings_endpoint: str | None = None
+    """Where an app POSTs, with its Bearer access token, for the values bound to its setting slots."""
+    service_settings_endpoint: str | None = None
+    """Where a service instance POSTs (``RekuestService`` JWT) for a user's values of its slots."""
 
 
 class Requirement(BaseModel):
@@ -128,6 +132,22 @@ class Requirement(BaseModel):
     version: str | None = None
     """The versions of the service the client was written for, as a specifier (``>=12.1,<14``).
     Advisory: an instance outside it is still handed out, and its claim says so (``satisfies``)."""
+
+
+class Setting(BaseModel):
+    """A setting slot an app or service declares; approval binds it to a stored value."""
+
+    key: str
+    kind: str | None = None
+    """A free tag (``openai``): a value of the same kind is bound automatically."""
+    description: str | None = None
+    secret: bool = False
+    optional: bool = False
+    default: str | None = None
+
+    @property
+    def required(self) -> bool:
+        return not self.optional and self.default is None
 
 
 class PublicSource(BaseModel):
@@ -171,6 +191,8 @@ class Manifest(BaseModel):
     """ The repo_url is the url to track issues and get more information about the client. """
     public_sources: list[PublicSource] | None = None
     """ The public_sources are a list of public sources where the client can be found. """
+    settings: list[Setting] = Field(default_factory=list)
+    """ The setting slots (API keys, plain values) the app needs. """
 
 
 class MandatePinMismatch(ValueError):
@@ -182,6 +204,14 @@ class RequirementPin(BaseModel):
 
     key: str
     service: str
+
+
+class SettingPin(BaseModel):
+    """A setting slot as a mandate pins it."""
+
+    key: str
+    kind: str | None = None
+    required: bool = False
 
 
 class MandatePin(BaseModel):
@@ -199,6 +229,7 @@ class MandatePin(BaseModel):
     version: str | None = None
     scopes: list[str] | None = None
     requirements: list[RequirementPin] | None = None
+    settings: list[SettingPin] | None = None
     device_id: str | None = Field(
         default=None, validation_alias=AliasChoices("device_id", "node_id")
     )
@@ -215,6 +246,10 @@ class MandatePin(BaseModel):
                 RequirementPin(key=r.key, service=r.service)
                 for r in manifest.requirements or []
             ],
+            settings=[
+                SettingPin(key=s.key, kind=s.kind, required=s.required)
+                for s in manifest.settings
+            ],
             device_id=manifest.device_id if device else None,
         )
 
@@ -229,6 +264,12 @@ class MandatePin(BaseModel):
         if self.requirements is None:
             return None
         return {r.service for r in self.requirements}
+
+    def _settings(self) -> set[tuple[str, str | None]] | None:
+        """The (key, kind) slots this pin lets an app declare."""
+        if self.settings is None:
+            return None
+        return {(s.key, s.kind) for s in self.settings}
 
     def check(self, manifest: "Manifest") -> None:
         """Raise :class:`MandatePinMismatch` unless the pin covers ``manifest``."""
@@ -262,6 +303,15 @@ class MandatePin(BaseModel):
             if extra:
                 raise MandatePinMismatch(
                     f"This mandate does not authorize the requirement(s) {', '.join(extra)}."
+                )
+        slots = self._settings()
+        if slots is not None:
+            extra = sorted(
+                s.key for s in manifest.settings if (s.key, s.kind) not in slots
+            )
+            if extra:
+                raise MandatePinMismatch(
+                    f"This mandate does not authorize the setting(s) {', '.join(extra)}."
                 )
 
     def assert_within(self, ceiling: "MandatePin") -> None:
@@ -299,6 +349,8 @@ class MandatePin(BaseModel):
                 raise MandatePinMismatch(
                     f"The requirement(s) {', '.join(extra)} exceed the issuer's."
                 )
+        # No ceiling on settings: a slot grants nothing; a value reaches the app only through
+        # a binding to one the installing member may use (`assert_pin_bindable`).
 
     def narrowed_to_device(self, device_id: str) -> "MandatePin":
         return self.model_copy(update={"device_id": device_id})
@@ -377,6 +429,8 @@ class ServiceManifest(BaseModel):
     challenge_key: str | None = None
     """ Base64-encoded raw Ed25519 public key (32 bytes). When set, the Fakts server stores it
     and includes it in claims so clients can verify signed alias challenges. """
+    settings: list[Setting] = Field(default_factory=list)
+    """ The setting slots the service reads per user (``/f/servicesettings/``). """
 
 
 class HubInputModel(BaseModel):
@@ -612,6 +666,14 @@ class ReportRequest(BaseModel):
 
     alias_reports: dict[str, AliasReport] = Field(default_factory=dict)
     functional: bool = True
+
+
+class ServiceSettingsRequest(BaseModel):
+    """What a service instance asks ``/f/servicesettings/`` for, on behalf of a user."""
+
+    token: str
+    """The user's access token, as the service received it."""
+    keys: list[str] = Field(default_factory=list)
 
 
 class LinkingRequest(BaseModel):
