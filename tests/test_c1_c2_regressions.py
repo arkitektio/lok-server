@@ -84,20 +84,13 @@ def test_relying_party_token_is_rejected() -> None:
 
 
 def test_token_without_audience_is_rejected() -> None:
-    """An audience-less token names no service, so it must never authenticate.
+    """An audience-less token names no service, so lok's own gate refuses it.
 
-    In authentikate v4 this is enforced a layer earlier than lok's own gate:
-    `aud` is a required `list[str]` whose validator coerces anything falsy to
-    None, so a token carrying no audience cannot even be *modelled* — and
-    `authentikate.decode._validate_claims` marks `aud` essential, rejecting it
-    before an `AuthAppExtension` is ever handed one. Asserting that here keeps
-    the C2 property covered at the layer that now owns it; the lok-side half
-    (an audience that exists but isn't ours) is `test_relying_party_token_is_rejected`.
+    authentikate 7 models an empty `aud` (it no longer refuses one), so the C2
+    property is held here, where lok checks that it is addressed.
     """
-    import pydantic
-
-    with pytest.raises(pydantic.ValidationError):
-        _token(aud=[])
+    with pytest.raises(InvalidJwtTokenError):
+        assert_addressed_to_lok(_token(aud=[]))
 
 
 def test_token_from_a_foreign_issuer_is_rejected() -> None:

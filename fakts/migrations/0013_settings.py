@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ("auth", "0012_alter_user_first_name_max_length"),
         ("fakts", "0012_service_names"),
-        ("karakter", "0005_collaboration_keys"),
+        ("karakter", "0002_service_role_flags"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
