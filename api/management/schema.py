@@ -242,6 +242,9 @@ class Query:
         membership = assert_member_or_guest(info, hub_obj.organization)
         if membership.is_scoped and hub_obj.pk not in granted_hub_ids(membership):
             raise GraphQLError(DENIED)
+        from fakts.services.hub_visibility import assert_visible
+
+        assert_visible(hub_obj, membership)
         device_code_obj = resolve_device_code_with_proof(
             fakts_models.DeviceCode, device_code_id=device_code, code=code, kind="app"
         )
@@ -761,6 +764,10 @@ class Mutation:
     )
     delete_hub = strawberry_django.mutation(
         resolver=mutations.delete_hub,
+    )
+    set_hub_hidden_from = strawberry_django.mutation(
+        resolver=mutations.set_hub_hidden_from,
+        description="Hide the hub from exactly these members of its organization (owner or admin only). A newly hidden member no longer sees or uses it, and their mandates and app logins on it end at once.",
     )
     probe_hub = strawberry_django.mutation(
         resolver=mutations.probe_hub,

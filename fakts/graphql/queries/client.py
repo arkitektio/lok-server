@@ -10,14 +10,19 @@ def client(
     info: Info, id: strawberry.ID | None = None, client_id: strawberry.ID | None = None
 ) -> types.Client:
     """A client of the caller's organization, by pk or OAuth client_id."""
+    from fakts.services.hub_visibility import hidden_hub_ids
+
+    visible = models.Client.objects.exclude(
+        hub_id__in=hidden_hub_ids(info.context.request.user)
+    )
     if id:
-        return get_scoped_or_denied(models.Client.objects, info, id=id)
+        return get_scoped_or_denied(visible, info, id=id)
     if client_id:
         # The id another service knows the client by: its own, or the identity it
         # had under any release it has run (fakts.ClientIdentity).
         from django.db.models import Q
 
-        named = models.Client.objects.filter(
+        named = visible.filter(
             Q(client_id=client_id) | Q(identities__token_client_id=client_id)
         ).distinct()
         return get_scoped_or_denied(named, info)

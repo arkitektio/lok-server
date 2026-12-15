@@ -25,13 +25,18 @@ async def hub_health(
     counting as online, so a client sets a timer for that instead of polling.
     """
     from fakts import models as fakts_models
+    from fakts.services.hub_visibility import hidden_hub_ids
 
     organization = await database_sync_to_async(get_organization)(info)
+    user = info.context.request.user
 
     def reported(hub_id: int) -> fakts_models.Hub | None:
-        return fakts_models.Hub.objects.filter(
-            id=hub_id, organization=organization
-        ).first()
+        # A hub hidden from the caller reports nothing to them.
+        return (
+            fakts_models.Hub.objects.filter(id=hub_id, organization=organization)
+            .exclude(pk__in=hidden_hub_ids(user))
+            .first()
+        )
 
     async for signal in hub_health_channel.listen(
         info.context, [hub_health_group(organization.pk)]

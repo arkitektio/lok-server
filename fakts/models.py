@@ -920,6 +920,14 @@ class Hub(models.Model):
         default="",
         help_text="The hub node's MagicDNS name (or mesh IP), as last reported by the hub.",
     )
+    hidden_from = models.ManyToManyField(
+        Membership,
+        through="HubHiding",
+        related_name="hidden_hubs",
+        blank=True,
+        help_text="Members an admin hid this hub from: they neither see it nor use it "
+        "(fakts.services.hub_visibility). The owner and admins always see every hub.",
+    )
 
     class Meta:
         constraints = [
@@ -969,6 +977,39 @@ class Hub(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.organization})"
+
+
+class HubHiding(models.Model):
+    """A hub hidden from one member of its organization.
+
+    Per membership, so it goes when the membership does. Hiding blocks access, not only
+    listings: what a hidden member had on the hub is revoked when the row is made, and
+    nothing new is issued (``fakts.services.hub_visibility``). It does not apply to the
+    organization's owner or admins, also while the row exists.
+    """
+
+    hub = models.ForeignKey(Hub, on_delete=models.CASCADE, related_name="hidings")
+    membership = models.ForeignKey(
+        Membership, on_delete=models.CASCADE, related_name="hub_hidings"
+    )
+    hidden_by = models.ForeignKey(
+        get_user_model(),
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["hub", "membership"], name="one_hiding_of_a_hub_per_membership"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.hub} hidden from membership {self.membership_id}"
 
 
 class HubHealthSnapshot(models.Model):

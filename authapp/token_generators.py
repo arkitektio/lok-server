@@ -175,6 +175,20 @@ class MyJWTBearerTokenGenerator(JWTBearerTokenGenerator):
         hub = self._get_hub(client)
         token_hub = hub or self._app_hub(fakts_client)
 
+        # An app of a member the hub was hidden from gets no more tokens for it
+        # (fakts.services.hub_visibility): hiding deleted its clients, and this stops
+        # one that raced the hiding, or whose member was demoted from admin since.
+        # The hub's own identity is exempt, as above. A client mapped into several
+        # hubs has no single token hub (`_app_hub`) and is not checked here; its
+        # clients on the hidden hub were deleted when it was hidden.
+        if hub is None and token_hub is not None:
+            from fakts.services.hub_visibility import is_hidden_from
+
+            if is_hidden_from(token_hub, membership):
+                raise InvalidGrantError(
+                    description="This hub is not available to this member."
+                )
+
         # The organization *pk*, not its slug. A slug is a user-chosen, mutable
         # handle; keying the tenancy boundary on it meant the boundary moved
         # whenever someone renamed their organization. Matches what `sub` already

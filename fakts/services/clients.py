@@ -151,7 +151,11 @@ def bind_client(
     identity is the mandate and the device instead, so it never rotates the
     grantor's own login out (or is rotated out by it).
     """
+    from fakts.services.hub_visibility import ensure_not_hidden
     from fakts.utils import download_logo
+
+    # A hub hidden from the member takes no app of theirs (fakts.services.hub_visibility).
+    ensure_not_hidden(hub, membership)
 
     organization = membership.organization
     user = membership.user

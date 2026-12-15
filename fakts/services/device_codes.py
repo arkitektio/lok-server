@@ -173,6 +173,9 @@ def validate_device_code(
     membership = karakter_models.Membership.objects.get(
         user=user, organization=organization
     )
+    from fakts.services.hub_visibility import ensure_not_hidden
+
+    ensure_not_hidden(hub, membership)
     manifest = device_code.manifest_as_model
     staged = device_code.client
 

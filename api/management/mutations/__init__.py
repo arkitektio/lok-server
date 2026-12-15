@@ -29,7 +29,7 @@ from .device_group import (
     delete_device_group,
     remove_device_from_group,
 )
-from .hub import delete_hub, probe_hub, update_hub
+from .hub import delete_hub, probe_hub, set_hub_hidden_from, update_hub
 from .hub_device_code import (
     accept_hub_device_code,
     decline_hub_device_code,
@@ -186,6 +186,7 @@ __all__ = [
     "update_alias",
     "update_device",
     "update_hub",
+    "set_hub_hidden_from",
     "update_ionscale_layer",
     "update_membership",
     "update_organization",

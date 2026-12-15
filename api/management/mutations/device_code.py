@@ -12,6 +12,7 @@ from api.management.device_code_authz import resolve_device_code_with_proof
 from fakts import logic
 from fakts import models as fakts_models
 from fakts.services import settings as setting_services
+from fakts.services.hub_visibility import assert_visible
 from karakter import models as karakter_models
 from karakter.collaboration_grants import granted_hub_ids, mesh_hub_ids
 
@@ -99,6 +100,8 @@ def accept_device_code(
     # caller must belong to it -- otherwise any authenticated user could name
     # another tenant's hub and provision credentials there.
     membership = assert_member_or_guest(info, organization)
+    # A hub hidden from the caller is one they cannot log apps into.
+    assert_visible(hub, membership)
     allow_mesh = True
     if membership.is_scoped:
         # A guest logs apps in only where their collaborations live: anywhere

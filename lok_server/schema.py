@@ -248,14 +248,30 @@ class Query:
     def service_instance(
         self, info: Info, id: strawberry.ID
     ) -> fakts_types.ServiceInstance:
-        return get_scoped_or_denied(fakts_models.ServiceInstance.objects, info, id=id)
+        from fakts.services.hub_visibility import hidden_hub_ids
+
+        return get_scoped_or_denied(
+            fakts_models.ServiceInstance.objects.exclude(
+                hub_id__in=hidden_hub_ids(info.context.request.user)
+            ),
+            info,
+            id=id,
+        )
 
     @kante.django_field(
         extensions=_needs(READ),
         description="A hub of the caller's organization, including its last reported health. The caller's own hub is also reachable as `mycontext { hub }`.",
     )
     def hub(self, info: Info, id: strawberry.ID) -> fakts_types.Hub:
-        return get_scoped_or_denied(fakts_models.Hub.objects, info, id=id)
+        from fakts.services.hub_visibility import hidden_hub_ids
+
+        return get_scoped_or_denied(
+            fakts_models.Hub.objects.exclude(
+                pk__in=hidden_hub_ids(info.context.request.user)
+            ),
+            info,
+            id=id,
+        )
 
 
 @strawberry.type

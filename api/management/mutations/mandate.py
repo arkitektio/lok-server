@@ -125,6 +125,9 @@ def issue_mandate_key(
     membership = models.Membership.objects.select_related("organization").get(
         user=get_user(info), organization=hub.organization
     )
+    from fakts.services.hub_visibility import assert_visible
+
+    assert_visible(hub, membership)
 
     expires_at = None
     if input.expires_in_days is not None:

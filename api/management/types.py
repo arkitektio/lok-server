@@ -100,6 +100,22 @@ def _can_see_user_details(info: Info, target: models.User) -> bool:
     return cache[key]
 
 
+def _hidden_hubs(info: Info) -> QuerySet:
+    """The hubs hidden from the caller (a subquery; fakts.services.hub_visibility)."""
+    from fakts.services.hub_visibility import hidden_hub_ids
+
+    return hidden_hub_ids(info.context.request.user)
+
+
+def _hidden_hub_for(
+    info: Info, hub: fakts_models.Hub | None
+) -> fakts_models.Hub | None:
+    """``hub``, or None when it is hidden from the caller: for single-object hub fields."""
+    if hub is None:
+        return None
+    return None if _hidden_hubs(info).filter(hub_id=hub.pk).exists() else hub
+
+
 def _membership_scoped(queryset: QuerySet[_M], info: Info, path: str) -> QuerySet[_M]:
     """Filter ``queryset`` to rows whose organization (reached via ``path``) the
     caller belongs to. ``path`` is the ORM lookup from the row to its
@@ -1553,7 +1569,9 @@ class ManagementServiceInstance:
     def get_queryset(
         cls, queryset: QuerySet[fakts_models.ServiceInstance], info: Info
     ) -> QuerySet[fakts_models.ServiceInstance]:
-        return _membership_scoped(queryset, info, "organization")
+        return _membership_scoped(queryset, info, "organization").exclude(
+            hub_id__in=_hidden_hubs(info)
+        )
 
 
 @strawberry_django.type(
@@ -1610,6 +1628,20 @@ class ManagementHub:
         return self.online
 
     @strawberry_django.field(
+        description="The members this hub is hidden from: they neither see it nor use it. Only the organization's owner and admins are told; everyone else gets an empty list."
+    )
+    def hidden_from(self, info: Info) -> list["ManagementMembership"]:
+        from karakter.roles import is_owner_or_admin
+
+        if not is_owner_or_admin(info.context.request.user, self.organization):
+            return []
+        return list(
+            models.Membership.objects.filter(hub_hidings__hub=self)
+            .select_related("user", "organization")
+            .order_by("hub_hidings__created_at", "id")
+        )
+
+    @strawberry_django.field(
         description="Whether lok proved one of the hub's public aliases up and authentic (a signed challenge) within the last three probe intervals. Independent of `online`: a hosted hub that never reports its own health can still be reachable."
     )
     def reachable(self) -> bool:
@@ -1646,9 +1678,13 @@ class ManagementHub:
             user=user, collaboration_grants__isnull=False
         ).distinct():
             guest_hubs |= granted_hub_ids(membership)
-        return queryset.filter(
-            full_member_q("organization", user) | Q(pk__in=guest_hubs)
-        ).distinct()
+        from fakts.services.hub_visibility import hidden_hub_ids
+
+        return (
+            queryset.filter(full_member_q("organization", user) | Q(pk__in=guest_hubs))
+            .exclude(pk__in=hidden_hub_ids(user))
+            .distinct()
+        )
 
 
 @strawberry.type(description="The health one instance reported in a hub health report.")
@@ -1785,7 +1821,9 @@ class ManagementInstanceAlias:
     def get_queryset(
         cls, queryset: QuerySet[fakts_models.InstanceAlias], info: Info
     ) -> QuerySet[fakts_models.InstanceAlias]:
-        return _membership_scoped(queryset, info, "instance__organization")
+        return _membership_scoped(queryset, info, "instance__organization").exclude(
+            instance__hub_id__in=_hidden_hubs(info)
+        )
 
 
 @strawberry_django.type(
@@ -2013,9 +2051,13 @@ class ManagementMachine:
         )
 
     @strawberry.field(description="For a hub node: the hub.")
-    def hub(self) -> Optional["ManagementHub"]:
+    def hub(self, info: Info) -> Optional["ManagementHub"]:
         owner = self._sidecar_owner()
-        return owner if isinstance(owner, fakts_models.Hub) else None
+        return (
+            _hidden_hub_for(info, owner)
+            if isinstance(owner, fakts_models.Hub)
+            else None
+        )
 
     @strawberry.field
     def id(self) -> strawberry.ID:
@@ -2836,9 +2878,11 @@ class ManagementClient:
     def get_queryset(
         cls, queryset: QuerySet[fakts_models.Client], info: Info
     ) -> QuerySet[fakts_models.Client]:
-        return queryset.filter(
-            full_member_q("organization", info.context.request.user)
-        ).distinct()
+        return (
+            queryset.filter(full_member_q("organization", info.context.request.user))
+            .exclude(hub_id__in=_hidden_hubs(info))
+            .distinct()
+        )
 
 
 @strawberry_django.type(
@@ -3015,7 +3059,7 @@ class ManagementHubDeviceCode:
             return None
         if not is_full_member(caller, hub.organization):
             return None
-        return hub
+        return _hidden_hub_for(info, hub)
 
     @strawberry_django.field(description="The hub manifest for this device code")
     def manifest(self, info: Info) -> ManagementHubManifest | None:
@@ -3233,9 +3277,13 @@ class ManagementMandate:
     ) -> QuerySet[fakts_models.Mandate]:
         """A member sees the mandates they granted; owners and admins see every mandate of their organization."""
         user = info.context.request.user
-        return queryset.filter(
-            Q(membership__user=user) | owner_or_admin_q(user, "organization")
-        ).distinct()
+        return (
+            queryset.filter(
+                Q(membership__user=user) | owner_or_admin_q(user, "organization")
+            )
+            .exclude(hub_id__in=_hidden_hubs(info))
+            .distinct()
+        )
 
 
 @strawberry.type(

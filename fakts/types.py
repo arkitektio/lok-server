@@ -137,7 +137,20 @@ class Hub:
     def get_queryset(
         cls, queryset: QuerySet[models.Hub], info: Info, **kwargs: Any
     ) -> QuerySet[models.Hub]:
-        return build_prescoped_queryset(info, queryset, guest=_granted_hubs)
+        from fakts.services.hub_visibility import hidden_hub_ids
+
+        return build_prescoped_queryset(info, queryset, guest=_granted_hubs).exclude(
+            pk__in=hidden_hub_ids(info.context.request.user)
+        )
+
+
+def _not_hidden(queryset: QuerySet[Any], info: Info, path: str) -> QuerySet[Any]:
+    """Leave out rows of hubs hidden from the caller (``path``: the lookup to the hub id)."""
+    from fakts.services.hub_visibility import hidden_hub_ids
+
+    return queryset.exclude(
+        **{f"{path}__in": hidden_hub_ids(info.context.request.user)}
+    )
 
 
 def _granted_hubs(
@@ -301,7 +314,7 @@ class ServiceInstance:
     def get_queryset(
         cls, queryset: QuerySet[models.ServiceInstance], info: Info, **kwargs: Any
     ) -> QuerySet[models.ServiceInstance]:
-        return build_prescoped_queryset(info, queryset)
+        return _not_hidden(build_prescoped_queryset(info, queryset), info, "hub_id")
 
 
 @strawberry_django.type(
@@ -343,7 +356,11 @@ class InstanceAlias:
     def get_queryset(
         cls, queryset: QuerySet[models.InstanceAlias], info: Info, **kwargs: Any
     ) -> QuerySet[models.InstanceAlias]:
-        return build_prescoped_queryset(info, queryset, field="instance__organization")
+        return _not_hidden(
+            build_prescoped_queryset(info, queryset, field="instance__organization"),
+            info,
+            "instance__hub_id",
+        )
 
 
 @strawberry_django.type(
@@ -373,7 +390,11 @@ class ServiceInstanceMapping:
         info: Info,
         **kwargs: Any,
     ) -> QuerySet[models.ServiceInstanceMapping]:
-        return build_prescoped_queryset(info, queryset, field="instance__organization")
+        return _not_hidden(
+            build_prescoped_queryset(info, queryset, field="instance__organization"),
+            info,
+            "instance__hub_id",
+        )
 
 
 @strawberry.type
@@ -627,7 +648,7 @@ class Client:
         Client rows are tenant-private (instance mappings, manifests, health);
         without this the root `clients` list returned every tenant's.
         """
-        return build_prescoped_queryset(info, queryset)
+        return _not_hidden(build_prescoped_queryset(info, queryset), info, "hub_id")
 
 
 @strawberry_django.type(
@@ -955,7 +976,7 @@ class Mandate:
             .first()
         )
         if membership is not None and is_org_admin(membership):
-            return queryset
+            return _not_hidden(queryset, info, "hub_id")
         client = getattr(request, "client", None)
         agent = (
             client.release.app.identifier
@@ -969,7 +990,7 @@ class Mandate:
         )
         if client is not None:
             visible |= Q(issuing_client=client)
-        return queryset.filter(visible)
+        return _not_hidden(queryset.filter(visible), info, "hub_id")
 
 
 @strawberry.type(

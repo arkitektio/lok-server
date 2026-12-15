@@ -383,6 +383,10 @@ def issue_mandate(
         raise MandateError("The hub does not belong to the grantor's organization.")
     if max_clients is not None and max_clients < 1:
         raise MandateError("maxClients must be at least 1.")
+    from fakts.services.hub_visibility import is_hidden_from
+
+    if is_hidden_from(hub, grantor):
+        raise MandateError("The hub is not available to the grantor.")
     _assert_known_scopes(organization, pin)
 
     with transaction.atomic():
@@ -499,10 +503,14 @@ def issue_mandate(
 
 
 def _delete_clients(mandate_ids: list[int]) -> int:
+    return delete_clients(models.Client.objects.filter(mandate_id__in=mandate_ids))
+
+
+def delete_clients(clients: QuerySet[models.Client]) -> int:
+    """End the sessions of ``clients``, schedule their mesh reap, and delete them."""
     from authapp.models import OAuth2Token
     from fakts.services.mesh import schedule_reap_for_clients
 
-    clients = models.Client.objects.filter(mandate_id__in=mandate_ids)
     OAuth2Token.objects.filter(client_id__in=clients.values("client_id")).update(
         revoked=True
     )

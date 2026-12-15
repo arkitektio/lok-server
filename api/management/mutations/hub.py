@@ -4,7 +4,7 @@ import strawberry
 from kante.types import Info
 
 from api.management import types
-from api.management.authz import assert_owner_or_admin, get_or_denied
+from api.management.authz import DENIED, assert_owner_or_admin, get_or_denied
 from fakts import models as fakts_models
 
 logger = logging.getLogger(__name__)
@@ -58,4 +58,48 @@ def probe_hub(info: Info, input: ProbeHubInput) -> types.ManagementHub:
     hub = get_or_denied(fakts_models.Hub.objects, pk=input.id)
     assert_owner_or_admin(info, hub.organization)
     run_probe(hub)
+    return hub
+
+
+@strawberry.input(
+    description="Hide a hub from some members of its organization: exactly the memberships given (an empty list shows it to everyone again)."
+)
+class SetHubHiddenFromInput:
+    id: strawberry.ID
+    memberships: list[strawberry.ID] = strawberry.field(
+        description="The memberships the hub is hidden from from now on. Not the owner's, an admin's, or the membership the hub was registered with."
+    )
+
+
+def set_hub_hidden_from(
+    info: Info, input: SetHubHiddenFromInput
+) -> types.ManagementHub:
+    """Hide the hub from exactly these members. A newly hidden member loses what they had on
+    it at once: their mandates there are revoked, their app logins into it end."""
+    from django.core.exceptions import ValidationError
+    from graphql import GraphQLError
+
+    from fakts.services.hub_visibility import set_hidden_from
+    from karakter import models as karakter_models
+
+    hub = get_or_denied(
+        fakts_models.Hub.objects.select_related("organization", "client"), pk=input.id
+    )
+    assert_owner_or_admin(info, hub.organization)
+
+    try:
+        wanted = list(
+            karakter_models.Membership.objects.filter(
+                pk__in=input.memberships, organization=hub.organization
+            ).select_related("user")
+        )
+    except (ValueError, ValidationError) as exc:
+        raise GraphQLError(DENIED) from exc
+    if len(wanted) != len(set(input.memberships)):
+        raise GraphQLError(DENIED)
+
+    try:
+        set_hidden_from(hub, wanted, by=info.context.request.user)
+    except ValidationError as exc:
+        raise GraphQLError("; ".join(exc.messages)) from exc
     return hub

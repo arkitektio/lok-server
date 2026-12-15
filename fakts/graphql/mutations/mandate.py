@@ -74,11 +74,16 @@ def _expires_at(days: int | None, maximum: timedelta) -> timezone.datetime | Non
 
 
 def _hub(info: Info, hub_id: strawberry.ID | None, client: models.Client) -> models.Hub:
+    from fakts.services.hub_visibility import assert_visible
+
     if hub_id is not None:
-        return get_scoped_or_denied(models.Hub.objects, info, id=hub_id)
-    if client.hub is None:
+        hub = get_scoped_or_denied(models.Hub.objects, info, id=hub_id)
+    elif client.hub is None:
         raise GraphQLError("No hub given and the calling client composes against none.")
-    return client.hub
+    else:
+        hub = client.hub
+    assert_visible(hub, getattr(info.context.request, "membership", None))
+    return hub
 
 
 @strawberry.input(

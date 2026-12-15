@@ -54,6 +54,15 @@ class Command(BaseCommand):
         hub = models.Hub.objects.get(
             organization=membership.organization, identifier=spec.hub
         )
+        from fakts.services.hub_visibility import is_hidden_from
+
+        if is_hidden_from(hub, membership):
+            # An admin hid the hub from this user: their mandates there were revoked
+            # then, and the config does not bring them back.
+            self.stderr.write(
+                f"Mandate key '{spec.name}' skipped: hub {hub.identifier} is hidden from {spec.user}"
+            )
+            return
         pin = MandatePin(
             identifier=spec.app,
             scopes=sorted(set(spec.scopes)) if spec.scopes is not None else None,
