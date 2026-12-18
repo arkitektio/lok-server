@@ -15,6 +15,7 @@ from kante.types import Info
 from fakts import inputs, models, types
 from fakts.base_models import MandatePin, Manifest
 from fakts.services import mandates as services
+from fakts.services import settings as setting_services
 from karakter import models as karakter_models
 from karakter.authz import (
     DENIED,
@@ -59,6 +60,7 @@ def _manifest(manifest: inputs.ManifestInput) -> Manifest:
         scopes=manifest.scopes or [],
         device_id=manifest.device_id or manifest.node_id,
         requirements=[strawberry.asdict(x) for x in manifest.requirements],
+        settings=[strawberry.asdict(x) for x in manifest.settings or []],
         public_sources=[strawberry.asdict(x) for x in manifest.public_sources]
         if manifest.public_sources
         else [],
@@ -171,6 +173,44 @@ class IssueChildMandateKeyInput:
 @strawberry.input
 class RevokeMandateInput:
     id: strawberry.ID
+
+
+def mandate_settings(
+    info: Info, manifest: inputs.ManifestInput
+) -> list[types.MandateSetting]:
+    """What a mandate for ``manifest`` binds each setting slot to, as ``createMandate`` would."""
+    grantor = caller_membership(info)
+    previews = []
+    for slot in _manifest(manifest).settings:
+        pick = setting_services.auto_pick(slot, grantor.user, grantor.organization)
+        value = pick.value
+        previews.append(
+            types.MandateSetting(
+                key=slot.key,
+                kind=slot.kind,
+                description=slot.description,
+                secret=slot.secret,
+                required=slot.required,
+                candidates=len(
+                    setting_services.usable_values(
+                        grantor.user, grantor.organization, slot.kind
+                    )
+                )
+                if slot.kind
+                else 0,
+                picked=types.SettingValuePreview(
+                    name=value.name,
+                    secret=value.secret,
+                    last4=value.last4 if value.secret else None,
+                    organization_value=value.owner_id is None,
+                )
+                if value is not None
+                else None,
+                ambiguous=pick.ambiguous,
+                blocks=slot.required and value is None,
+            )
+        )
+    return previews
 
 
 def create_mandate(info: Info, input: CreateMandateInput) -> types.Mandate:

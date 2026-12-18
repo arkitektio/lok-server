@@ -12,6 +12,7 @@ from .mandate import (
     issue_child_mandate_key,
     issue_mandate_key,
     mandate,
+    mandate_settings,
     revoke_mandate,
 )
 from .render import render_hub
@@ -25,6 +26,7 @@ __all__ = [
     "issue_child_mandate_key",
     "issue_mandate_key",
     "mandate",
+    "mandate_settings",
     "render_hub",
     "resolve_bug_report",
     "revoke_mandate",

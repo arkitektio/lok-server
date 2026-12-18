@@ -5,7 +5,13 @@ from pydantic import BaseModel, Field
 from strawberry.experimental import pydantic
 
 from fakts import enums
-from fakts.base_models import LinkingContext, LinkingRequest, Manifest, PublicSource
+from fakts.base_models import (
+    LinkingContext,
+    LinkingRequest,
+    Manifest,
+    PublicSource,
+    Setting,
+)
 
 
 class RequirementModel(BaseModel):
@@ -26,6 +32,16 @@ class RequirementInput:
         default=None,
         description="The service versions the client was written for, as a specifier (advisory).",
     )
+
+
+@pydantic.input(Setting, description="A setting slot the app declares (an API key, a license).")
+class SettingInput:
+    key: str
+    kind: str | None = None
+    description: str | None = None
+    secret: bool = False
+    optional: bool = False
+    default: str | None = None
 
 
 @strawberry.enum
@@ -55,6 +71,7 @@ class ManifestInput:
         default=None, deprecation_reason="Use deviceId."
     )
     requirements: list[RequirementInput] = Field(default_factory=list)
+    settings: list[SettingInput] = Field(default_factory=list)
     authors: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list)
     license: str | None = None

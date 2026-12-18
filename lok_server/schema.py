@@ -140,6 +140,11 @@ class Query:
     mandate = strawberry_django.field(
         extensions=_needs(READ), resolver=fakts_mutations.mandate
     )
+    mandate_settings = strawberry_django.field(
+        extensions=_needs(READ),
+        resolver=fakts_mutations.mandate_settings,
+        description="Before createMandate: each setting slot of the manifest and the value the app would read as you.",
+    )
 
     my_active_messages = strawberry_django.field(
         extensions=_needs(READ), resolver=karakter_queries.my_active_messages

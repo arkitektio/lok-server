@@ -1001,3 +1001,34 @@ class IssuedMandateKey:
     key: str = strawberry.field(
         description="The mandate key. Hand it to the app as FAKTS_MANDATE_KEY; lok keeps only its hash."
     )
+
+
+@strawberry.type(description="A setting value, as far as you may see it: never a secret's text.")
+class SettingValuePreview:
+    name: str
+    secret: bool
+    last4: str | None = strawberry.field(description="A secret value's last characters.")
+    organization_value: bool = strawberry.field(
+        description="The organization's value, not your own."
+    )
+
+
+@strawberry.type(
+    description="A setting slot of an app you would mandate, and what Lok binds it to for you."
+)
+class MandateSetting:
+    key: str
+    kind: str | None
+    description: str | None
+    secret: bool
+    required: bool
+    candidates: int = strawberry.field(description="How many of your usable values fit the slot.")
+    picked: SettingValuePreview | None = strawberry.field(
+        description="The value the app will read as you. Null: none fits, or several do."
+    )
+    ambiguous: bool = strawberry.field(
+        description="Several values fit, so none is bound: keep one of that kind."
+    )
+    blocks: bool = strawberry.field(
+        description="Required and unbound: createMandate is refused until a value fits."
+    )
