@@ -52,7 +52,9 @@ def _manifest(manifest: inputs.ManifestInput) -> Manifest:
 
     Built by hand rather than via ``input.to_pydantic()``: the nested requirement and
     public-source inputs are backed by their own pydantic models, which the base
-    ``Manifest`` does not accept as instances.
+    ``Manifest`` does not accept as instances. ``pydantic.input`` types the class as
+    ``StrawberryTypeFromPydantic``, which hides its fields from the type checker; the
+    dicts are validated into their models by ``Manifest``.
     """
     return Manifest(
         identifier=manifest.identifier,
@@ -60,7 +62,7 @@ def _manifest(manifest: inputs.ManifestInput) -> Manifest:
         scopes=manifest.scopes or [],
         device_id=manifest.device_id or manifest.node_id,
         requirements=[strawberry.asdict(x) for x in manifest.requirements],
-        settings=[strawberry.asdict(x) for x in manifest.settings or []],
+        settings=[strawberry.asdict(x) for x in manifest.settings or []],  # type: ignore[attr-defined, arg-type]
         public_sources=[strawberry.asdict(x) for x in manifest.public_sources]
         if manifest.public_sources
         else [],
@@ -252,7 +254,7 @@ def create_mandate(info: Info, input: CreateMandateInput) -> types.Mandate:
         )
 
     try:
-        return services.issue_mandate(
+        return services.issue_mandate(  # type: ignore[return-value]
             issuer=services.ClientIssuer(client=client),
             grantor=grantor,
             hub=hub,

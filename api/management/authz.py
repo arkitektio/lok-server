@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from kante.types import Info
 
     from api.management.types import ManagementOrganization
-    from karakter.models import Membership, Organization
+    from karakter.models import Membership, Organization, User
 
     #: An organization as a policy is handed one: the model, or a resolver's ``self``, which
     #: strawberry types as the GraphQL type though it is the model.
@@ -77,6 +77,12 @@ def get_user(info: Info) -> Principal:
     if user is None or not getattr(user, "is_authenticated", False):
         raise GraphQLError("Authentication required to access the management API.")
     return cast("Principal", user)
+
+
+def as_model(user: Principal) -> User:
+    """The caller as the karakter ``User`` row it is (``AUTH_USER_MODEL``), for the code
+    that stores it or queries by it. kante types the principal as a protocol only."""
+    return cast("User", user)
 
 
 def is_owner(user: Principal, organization: OrganizationArg) -> bool:

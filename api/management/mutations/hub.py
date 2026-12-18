@@ -4,7 +4,13 @@ import strawberry
 from kante.types import Info
 
 from api.management import types
-from api.management.authz import DENIED, assert_owner_or_admin, get_or_denied
+from api.management.authz import (
+    DENIED,
+    as_model,
+    assert_owner_or_admin,
+    get_or_denied,
+    get_user,
+)
 from fakts import models as fakts_models
 
 logger = logging.getLogger(__name__)
@@ -99,7 +105,7 @@ def set_hub_hidden_from(
         raise GraphQLError(DENIED)
 
     try:
-        set_hidden_from(hub, wanted, by=info.context.request.user)
+        set_hidden_from(hub, wanted, by=as_model(get_user(info)))
     except ValidationError as exc:
         raise GraphQLError("; ".join(exc.messages)) from exc
-    return hub
+    return hub  # type: ignore[return-value]

@@ -16,7 +16,7 @@ def client(
         hub_id__in=hidden_hub_ids(info.context.request.user)
     )
     if id:
-        return get_scoped_or_denied(visible, info, id=id)
+        return get_scoped_or_denied(visible, info, id=id)  # type: ignore[return-value]
     if client_id:
         # The id another service knows the client by: its own, or the identity it
         # had under any release it has run (fakts.ClientIdentity).

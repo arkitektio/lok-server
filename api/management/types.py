@@ -15,7 +15,12 @@ from strawberry.experimental import pydantic
 from strawberry.scalars import JSON
 
 from api.management import enums, filters, scalars
-from api.management.authz import is_owner_or_admin, owner_or_admin_q
+from api.management.authz import (
+    as_model,
+    get_user,
+    is_owner_or_admin,
+    owner_or_admin_q,
+)
 from fakts import base_models
 from fakts import enums as fakts_enums
 from fakts import filters as fakts_filters
@@ -1631,11 +1636,9 @@ class ManagementHub:
         description="The members this hub is hidden from: they neither see it nor use it. Only the organization's owner and admins are told; everyone else gets an empty list."
     )
     def hidden_from(self, info: Info) -> list["ManagementMembership"]:
-        from karakter.roles import is_owner_or_admin
-
         if not is_owner_or_admin(info.context.request.user, self.organization):
             return []
-        return list(
+        return list(  # type: ignore[return-value]
             models.Membership.objects.filter(hub_hidings__hub=self)
             .select_related("user", "organization")
             .order_by("hub_hidings__created_at", "id")
@@ -2053,7 +2056,7 @@ class ManagementMachine:
     @strawberry.field(description="For a hub node: the hub.")
     def hub(self, info: Info) -> Optional["ManagementHub"]:
         owner = self._sidecar_owner()
-        return (
+        return (  # type: ignore[return-value]
             _hidden_hub_for(info, owner)
             if isinstance(owner, fakts_models.Hub)
             else None
@@ -3059,7 +3062,7 @@ class ManagementHubDeviceCode:
             return None
         if not is_full_member(caller, hub.organization):
             return None
-        return _hidden_hub_for(info, hub)
+        return _hidden_hub_for(info, hub)  # type: ignore[return-value]
 
     @strawberry_django.field(description="The hub manifest for this device code")
     def manifest(self, info: Info) -> ManagementHubManifest | None:
@@ -3329,14 +3332,16 @@ class ManagementSettingValue:
     def value(self, info: Info) -> str | None:
         from fakts.services import settings as setting_services
 
-        if self.secret:
+        # strawberry hands the resolver its model row as ``self``.
+        row = cast("fakts_models.SettingValue", self)
+        if row.secret:
             return None
-        user = info.context.request.user
-        if self.owner_id is None and is_owner_or_admin(user, self.organization):
-            return setting_services.plaintext(self)
+        user = get_user(info)
+        if row.owner_id is None and is_owner_or_admin(user, row.organization):
+            return setting_services.plaintext(row)
         return (
-            setting_services.plaintext(self)
-            if setting_services.admits(self, user)
+            setting_services.plaintext(row)
+            if setting_services.admits(row, as_model(user))
             else None
         )
 

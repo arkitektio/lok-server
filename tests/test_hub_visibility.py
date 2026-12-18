@@ -15,6 +15,7 @@ from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse
+from pydantic import SecretStr
 
 from api.management.authz import DENIED
 from api.management.schema import schema as management_schema
@@ -108,6 +109,7 @@ async def test_a_hidden_member_neither_lists_nor_reads_the_hub_or_its_contents()
 
     listed = await _run(ctx, HUBS)
     assert not listed.errors, listed.errors
+    assert listed.data is not None
     assert {h["id"] for h in listed.data["hubs"]} == {str(w.other_hub.pk)}
 
     single = await _run(ctx, HUB, id=str(w.hub.pk))
@@ -115,10 +117,12 @@ async def test_a_hidden_member_neither_lists_nor_reads_the_hub_or_its_contents()
 
     aliases = await _run(ctx, ALIASES)
     assert not aliases.errors, aliases.errors
+    assert aliases.data is not None
     assert aliases.data["instanceAliases"] == []
 
     instances = await _run(ctx, INSTANCES)
     assert not instances.errors, instances.errors
+    assert instances.data is not None
     assert instances.data["serviceInstances"] == []
 
 
@@ -132,10 +136,12 @@ async def test_others_still_see_it_and_only_admins_see_who_is_hidden() -> None:
         await sync_to_async(_ctx)(w.bystander), HUB, id=str(w.hub.pk)
     )
     assert not bystander.errors, bystander.errors
+    assert bystander.data is not None
     assert bystander.data["hub"]["hiddenFrom"] == []
 
     admin = await _run(await sync_to_async(_ctx)(w.admin), HUB, id=str(w.hub.pk))
     assert not admin.errors, admin.errors
+    assert admin.data is not None
     assert admin.data["hub"]["hiddenFrom"] == [{"id": str(w.member.pk)}]
 
 
@@ -155,6 +161,7 @@ async def test_the_main_schema_hides_it_too() -> None:
 
     listed = await main_schema.execute("query { hubs { id } }", context_value=ctx)
     if listed.errors is None:
+        assert listed.data is not None
         assert str(w.hub.pk) not in {h["id"] for h in listed.data["hubs"]}
 
 
@@ -179,10 +186,12 @@ async def test_admins_hide_and_unhide_members_do_not() -> None:
     admin_ctx = await sync_to_async(_ctx)(w.admin)
     hidden = await _run(admin_ctx, SET, id=str(w.hub.pk), m=[str(w.member.pk)])
     assert not hidden.errors, hidden.errors
+    assert hidden.data is not None
     assert hidden.data["setHubHiddenFrom"]["hiddenFrom"] == [{"id": str(w.member.pk)}]
 
     shown = await _run(admin_ctx, SET, id=str(w.hub.pk), m=[])
     assert not shown.errors, shown.errors
+    assert shown.data is not None
     assert not await sync_to_async(is_hidden_from)(w.hub, w.member)
 
 
@@ -332,7 +341,7 @@ def test_ensuremandates_skips_a_hidden_member() -> None:
     set_hidden_from(w.hub, [w.member], by=w.org.owner)
     spec = MandateKeySettings(
         name="hidden-key",
-        key="h" * 40,
+        key=SecretStr("h" * 40),
         user=w.member.user.username,
         organization=w.org.slug,
         hub=w.hub.identifier,

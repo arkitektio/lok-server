@@ -9,6 +9,7 @@ from kante import Info
 from api.management import types
 from api.management.authz import (
     DENIED,
+    as_model,
     assert_member_or_guest,
     get_or_denied,
     get_user,
@@ -104,14 +105,14 @@ def create_setting_value(
     user = get_user(info)
     if input.for_organization and not is_owner_or_admin(user, organization):
         raise GraphQLError(DENIED)
-    return services.create_value(
+    return services.create_value(  # type: ignore[return-value]
         organization=organization,
-        owner=None if input.for_organization else user,
+        owner=None if input.for_organization else as_model(user),
         name=input.name,
         kind=input.kind,
         secret=input.secret,
         text=input.value,
-        created_by=user,
+        created_by=as_model(user),
     )
 
 
@@ -129,7 +130,7 @@ def update_setting_value(
         value.save(update_fields=["name", "kind"])
     if input.value is not None:
         services.rotate_value(value, input.value)
-    return value
+    return value  # type: ignore[return-value]
 
 
 def delete_setting_value(info: Info, input: DeleteSettingValueInput) -> strawberry.ID:
@@ -170,7 +171,7 @@ def set_setting_value_access(
         if len(rows) != len(set(ids)):
             raise GraphQLError(DENIED)
         getattr(value, name).set(rows)
-    return value
+    return value  # type: ignore[return-value]
 
 
 def _check_value(value: fakts_models.SettingValue, user: models.User) -> None:
@@ -210,7 +211,7 @@ def set_setting_binding(
         binding, _ = fakts_models.SettingBinding.objects.update_or_create(
             client=client, key=input.key, defaults={"value": value}
         )
-        return binding
+        return binding  # type: ignore[return-value]
 
     instance = get_or_denied(
         fakts_models.ServiceInstance.objects.select_related("organization", "release"),
@@ -230,7 +231,7 @@ def set_setting_binding(
             raise GraphQLError("A default for every user is an organization value.")
         target = None
     else:
-        target = caller
+        target = as_model(caller)
         if input.user is not None and str(input.user) != str(caller.id):
             if not is_owner_or_admin(caller, instance.organization):
                 raise GraphQLError(DENIED)
@@ -244,7 +245,7 @@ def set_setting_binding(
     binding, _ = fakts_models.SettingBinding.objects.update_or_create(
         instance=instance, user=target, key=input.key, defaults={"value": value}
     )
-    return binding
+    return binding  # type: ignore[return-value]
 
 
 def clear_setting_binding(info: Info, input: ClearSettingBindingInput) -> strawberry.ID:

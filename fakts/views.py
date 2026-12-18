@@ -700,8 +700,9 @@ class ServiceSettingsView(View):
         except service_jwt.ServiceTokenInvalid as e:
             return _error(ERROR_INVALID_GRANT, str(e), http_status=401)
         ask, err = _parse(request, base_models.ServiceSettingsRequest)
-        if err:
-            return err
+        if ask is None:
+            # _parse returns the body or the error response, never neither.
+            return err or _error(ERROR_INVALID_REQUEST, "No settings request")
         try:
             user_claims = decode_access_token(ask.token)
             hub_uid = uuid.UUID(str(service_token.hub))

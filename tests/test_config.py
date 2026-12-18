@@ -158,16 +158,22 @@ def test_saml_app_rejects_unknown_top_level_key() -> None:
         )
 
 
-def _relaxed(**providers: object) -> dict[str, object]:
-    return dict(
-        account={"email_verification": "none", "social_email_verification": "none"},
-        socialaccount_providers=providers,
-    )
+def _relaxed(**providers: object) -> Settings:
+    """Settings with these social providers and email verification relaxed.
+
+    The required sections (django, postgres, ...) come from the test environment, as
+    for ``Settings()``, so the call names only what it overrides.
+    """
+    overrides: dict[str, Any] = {
+        "account": {"email_verification": "none", "social_email_verification": "none"},
+        "socialaccount_providers": providers,
+    }
+    return Settings(**overrides)
 
 
 def test_per_app_domain_list_satisfies_trust_requirement() -> None:
     """Domain-scoped per-app trust is the accepted form for a multi-app provider."""
-    s = Settings(**_relaxed(saml={"APPS": [_saml_app("acme"), _saml_app("beta")]}))
+    s = _relaxed(saml={"APPS": [_saml_app("acme"), _saml_app("beta")]})
     assert s.socialaccount_providers["saml"].APPS[0].settings["verified_email"] == [
         "acme.edu"
     ]
@@ -176,31 +182,27 @@ def test_per_app_domain_list_satisfies_trust_requirement() -> None:
 def test_untrusted_saml_app_is_rejected_when_verification_relaxed() -> None:
     """One untrusted app among several is caught, not silently exempted."""
     with pytest.raises(ValidationError, match="not marked trusted"):
-        Settings(
-            **_relaxed(
-                saml={
-                    "APPS": [
-                        _saml_app("acme", trusted=False),
-                        _saml_app("beta", trusted=False),
-                    ]
-                }
-            )
+        _relaxed(
+            saml={
+                "APPS": [
+                    _saml_app("acme", trusted=False),
+                    _saml_app("beta", trusted=False),
+                ]
+            }
         )
 
 
 def test_multi_app_provider_cannot_declare_trust_with_one_flat_flag() -> None:
     """A provider-wide VERIFIED_EMAIL cannot express per-IdP trust."""
     with pytest.raises(ValidationError, match="list of domains"):
-        Settings(
-            **_relaxed(
-                saml={
-                    "VERIFIED_EMAIL": True,
-                    "APPS": [
-                        _saml_app("acme", trusted=False),
-                        _saml_app("beta", trusted=False),
-                    ],
-                }
-            )
+        _relaxed(
+            saml={
+                "VERIFIED_EMAIL": True,
+                "APPS": [
+                    _saml_app("acme", trusted=False),
+                    _saml_app("beta", trusted=False),
+                ],
+            }
         )
 
 
@@ -212,7 +214,7 @@ def test_multi_app_provider_cannot_declare_trust_with_bare_true() -> None:
     app["settings"]["verified_email"] = True
 
     with pytest.raises(ValidationError, match="does not own"):
-        Settings(**_relaxed(saml={"APPS": [app, _saml_app("beta")]}))
+        _relaxed(saml={"APPS": [app, _saml_app("beta")]})
 
 
 def test_multi_app_provider_rejects_an_empty_domain_list() -> None:
@@ -221,7 +223,7 @@ def test_multi_app_provider_rejects_an_empty_domain_list() -> None:
     app["settings"]["verified_email"] = []
 
     with pytest.raises(ValidationError, match="list of domains"):
-        Settings(**_relaxed(saml={"APPS": [app, _saml_app("beta")]}))
+        _relaxed(saml={"APPS": [app, _saml_app("beta")]})
 
 
 def test_single_app_saml_provider_also_needs_a_domain_list() -> None:
@@ -232,23 +234,21 @@ def test_single_app_saml_provider_also_needs_a_domain_list() -> None:
     app["settings"]["verified_email"] = True
 
     with pytest.raises(ValidationError, match="does not own"):
-        Settings(**_relaxed(saml={"APPS": [app]}))
+        _relaxed(saml={"APPS": [app]})
 
 
 def test_single_app_oauth_provider_may_still_use_a_bare_flag() -> None:
     """The stricter rule must not disturb google/orcid/cilogon, which are single
     well-known providers declaring trust with one provider-wide VERIFIED_EMAIL."""
-    Settings(
-        **_relaxed(
-            google={
-                "VERIFIED_EMAIL": True,
-                "APPS": [{"client_id": "gid", "secret": "s"}],
-            },
-            orcid={
-                "VERIFIED_EMAIL": True,
-                "APPS": [{"client_id": "oid", "secret": "s"}],
-            },
-        )
+    _relaxed(
+        google={
+            "VERIFIED_EMAIL": True,
+            "APPS": [{"client_id": "gid", "secret": "s"}],
+        },
+        orcid={
+            "VERIFIED_EMAIL": True,
+            "APPS": [{"client_id": "oid", "secret": "s"}],
+        },
     )
 
 

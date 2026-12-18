@@ -21,9 +21,11 @@ from lok_server.logs import QuietErrorsSchema
 
 from .authz import (
     DENIED,
+    as_model,
     assert_member_or_guest,
     get_or_denied,
     get_scoped_lookup,
+    get_user,
     is_owner_or_admin,
 )
 from .datalayer import DatalayerExtension
@@ -71,7 +73,7 @@ def _setting_preview(
         secret=slot.secret,
         optional=slot.optional,
         has_default=slot.default is not None,
-        service_instance=instance,
+        service_instance=instance,  # type: ignore[arg-type]
         candidates=[
             _setting_candidate(v)
             for v in setting_services.usable_values(user, organization, slot.kind)
@@ -248,7 +250,7 @@ class Query:
         device_code_obj = resolve_device_code_with_proof(
             fakts_models.DeviceCode, device_code_id=device_code, code=code, kind="app"
         )
-        user = info.context.request.user
+        user = get_user(info)
         try:
             manifest = device_code_obj.manifest_as_model
         except Exception as exc:
@@ -269,7 +271,7 @@ class Query:
             ).first()
 
         slots = [
-            _setting_preview(slot, None, user, hub_obj.organization)
+            _setting_preview(slot, None, as_model(user), hub_obj.organization)
             for slot in manifest.settings
         ]
         errors += [
@@ -293,7 +295,7 @@ class Query:
                 if instance:
                     for slot in setting_services.slots_of(instance.release.settings):
                         preview = _setting_preview(
-                            slot, instance, user, hub_obj.organization
+                            slot, instance, as_model(user), hub_obj.organization
                         )
                         slots.append(preview)
                         if preview.blocks and not req.optional:

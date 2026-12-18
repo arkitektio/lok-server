@@ -269,6 +269,18 @@ class Scope(models.Model):
 class Membership(models.Model):
     """A Membership of a User in an Organization with a Role"""
 
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def user_id(self) -> int:
+            """The member's primary key."""
+            ...
+
+        @property
+        def organization_id(self) -> int:
+            """The organization's primary key."""
+            ...
+
     user = models.ForeignKey(
         "User", on_delete=models.CASCADE, related_name="memberships"
     )

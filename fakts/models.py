@@ -3,7 +3,7 @@ import secrets as _secrets
 import uuid
 
 # Create your models here.
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from authlib.oauth2.rfc6749 import ClientMixin
 from authlib.oauth2.rfc6749.errors import InvalidClientError
@@ -17,6 +17,9 @@ from django_choices_field import TextChoicesField
 
 from fakts import base_models, enums, errors, fields
 from karakter.models import MediaStore, Membership, Organization, User
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
 
 
 def generate_client_id() -> str:
@@ -278,6 +281,18 @@ class ServiceInstance(models.Model):
     ``hub: <uid>``) and what a guest's collaborations are listed under. Authorized again, by
     another admin or with another release, it is the same instance, updated in place.
     """
+
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def organization_id(self) -> int:
+            """The organization's primary key."""
+            ...
+
+        @property
+        def setting_bindings(self) -> "RelatedManager[SettingBinding]":
+            """The values bound to this instance's setting slots."""
+            ...
 
     hub = models.ForeignKey("Hub", on_delete=models.CASCADE, related_name="instances")
     service = models.ForeignKey(
@@ -842,6 +857,18 @@ class Mandate(models.Model):
 
 
 class Hub(models.Model):
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def organization_id(self) -> int:
+            """The organization's primary key."""
+            ...
+
+        @property
+        def client_id(self) -> int | None:
+            """The hub client's primary key, once it has one."""
+            ...
+
     name = models.CharField(max_length=1000)
     organization = models.ForeignKey(
         Organization,
@@ -987,6 +1014,13 @@ class HubHiding(models.Model):
     nothing new is issued (``fakts.services.hub_visibility``). It does not apply to the
     organization's owner or admins, also while the row exists.
     """
+
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def membership_id(self) -> int:
+            """The hidden-from membership's primary key."""
+            ...
 
     hub = models.ForeignKey(Hub, on_delete=models.CASCADE, related_name="hidings")
     membership = models.ForeignKey(
@@ -1343,6 +1377,18 @@ class Client(models.Model, ClientMixin):
     Implements authlib's ``ClientMixin`` directly — there is no separate
     OAuth2 client table anymore.
     """
+
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def membership_id(self) -> int | None:
+            """The membership's primary key, when the client acts for one."""
+            ...
+
+        @property
+        def setting_bindings(self) -> "RelatedManager[SettingBinding]":
+            """The values bound to this client's setting slots."""
+            ...
 
     # --- OAuth2 identity -------------------------------------------------
     client_id = models.CharField(max_length=48, unique=True, default=generate_client_id)
@@ -2065,6 +2111,18 @@ class SettingValue(models.Model):
     (``fakts.services.settings.admits``); a user value only by its owner.
     """
 
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def owner_id(self) -> int | None:
+            """The owner's primary key: None for an organization's value."""
+            ...
+
+        @property
+        def organization_id(self) -> int:
+            """The organization's primary key."""
+            ...
+
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="setting_values"
     )
@@ -2124,6 +2182,23 @@ class SettingValue(models.Model):
 
 class SettingBinding(models.Model):
     """A slot bound to a value: an app client's, or a service instance's for one user (or, null, every user)."""
+
+    if TYPE_CHECKING:
+        # What Django adds, said for the type checker (it does not run django-stubs' plugin).
+        @property
+        def client_id(self) -> int | None:
+            """The client's primary key, when the binding is a client's."""
+            ...
+
+        @property
+        def user_id(self) -> int | None:
+            """The user's primary key, when the binding is a user's."""
+            ...
+
+        @property
+        def value_id(self) -> int:
+            """The bound value's primary key."""
+            ...
 
     client = models.ForeignKey(
         Client,

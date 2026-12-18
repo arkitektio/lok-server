@@ -7,7 +7,13 @@ from graphql import GraphQLError
 from kante import Info
 
 from api.management import types
-from api.management.authz import DENIED, assert_member_or_guest, get_or_denied
+from api.management.authz import (
+    DENIED,
+    as_model,
+    assert_member_or_guest,
+    get_or_denied,
+    get_user,
+)
 from api.management.device_code_authz import resolve_device_code_with_proof
 from fakts import logic
 from fakts import models as fakts_models
@@ -76,7 +82,7 @@ def accept_device_code(
     only when one of those live grants allows the mesh, and then reaches only the
     hubs such grants run on (``ionscale.acl``).
     """
-    user = info.context.request.user
+    user = get_user(info)
     device_code = resolve_device_code_with_proof(
         fakts_models.DeviceCode,
         device_code_id=input.device_code,
@@ -117,12 +123,12 @@ def accept_device_code(
     # a deleted row, failing this mutation after the app was already authorized.
     with transaction.atomic():
         setting_picks = _setting_picks(
-            device_code, input.setting_bindings, user, organization
+            device_code, input.setting_bindings, as_model(user), organization
         )
         try:
             validate_device_code = logic.validate_device_code(
                 device_code=device_code,
-                user=user,
+                user=as_model(user),
                 organization=organization,
                 hub=hub,
                 device_name=input.device_name,

@@ -255,7 +255,7 @@ class Query:
     ) -> fakts_types.ServiceInstance:
         from fakts.services.hub_visibility import hidden_hub_ids
 
-        return get_scoped_or_denied(
+        return get_scoped_or_denied(  # type: ignore[return-value]
             fakts_models.ServiceInstance.objects.exclude(
                 hub_id__in=hidden_hub_ids(info.context.request.user)
             ),
@@ -270,7 +270,7 @@ class Query:
     def hub(self, info: Info, id: strawberry.ID) -> fakts_types.Hub:
         from fakts.services.hub_visibility import hidden_hub_ids
 
-        return get_scoped_or_denied(
+        return get_scoped_or_denied(  # type: ignore[return-value]
             fakts_models.Hub.objects.exclude(
                 pk__in=hidden_hub_ids(info.context.request.user)
             ),
