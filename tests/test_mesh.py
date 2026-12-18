@@ -1110,3 +1110,32 @@ def test_reconcile_meshes_provisions_organizations_without_a_mesh(
 
     call_command("reconcile_meshes", stdout=StringIO())
     assert get_org_mesh(organization) is not None
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_machine_hub_resolves_under_async_execution(
+    ionscale_repo: FakeIonscaleRepository,
+) -> None:
+    """A hub node's `hub` runs the hidden-hub query: under ASGI that must happen off the
+    event loop, or it raises SynchronousOnlyOperation (the mesh page broke on it)."""
+    from asgiref.sync import sync_to_async
+
+    from api.management.schema import schema as management_schema
+    from ionscale.base_models import Machine
+
+    mesh, ctx = await sync_to_async(_machine_ctx)(ionscale_repo)
+    hub = await sync_to_async(factories.make_hub)(organization=mesh.organization)
+    ionscale_repo.machines_by_tailnet[mesh.tailnet_name] = [
+        Machine(id="m1", name="hub-node", connected=True, tags=[hub.mesh_tag])
+    ]
+
+    result = await management_schema.execute(
+        "query($id: ID!) { machine(id: $id) { kind hub { id } } }",
+        context_value=ctx,
+        variable_values={"id": "m1"},
+    )
+
+    assert not result.errors, result.errors
+    assert result.data["machine"]["kind"] == "HUB"
+    assert result.data["machine"]["hub"] == {"id": str(hub.pk)}

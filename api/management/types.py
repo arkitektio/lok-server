@@ -2059,7 +2059,9 @@ class ManagementMachine:
             .first()
         )
 
-    @strawberry.field(description="For a hub node: the hub.")
+    # strawberry_django.field, not strawberry.field: the hidden-hub check queries, and a
+    # plain sync resolver runs on the event loop under ASGI (SynchronousOnlyOperation).
+    @strawberry_django.field(description="For a hub node: the hub.")
     def hub(self, info: Info) -> Optional["ManagementHub"]:
         owner = self._sidecar_owner()
         return (  # type: ignore[return-value]
