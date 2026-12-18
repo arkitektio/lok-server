@@ -34,7 +34,9 @@ class RequirementInput:
     )
 
 
-@pydantic.input(Setting, description="A setting slot the app declares (an API key, a license).")
+@pydantic.input(
+    Setting, description="A setting slot the app declares (an API key, a license)."
+)
 class SettingInput:
     key: str
     kind: str | None = None
