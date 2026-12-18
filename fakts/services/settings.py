@@ -255,8 +255,16 @@ def bind_instance_settings(
 
 
 def assert_pin_bindable(pin: MandatePin, membership: Membership) -> None:
-    """Refuse a pin whose required slots could not be auto-bound for the grantor."""
+    """Refuse a pin whose chosen values the grantor may not use, or whose other
+    required slots could not be auto-bound for them."""
     for slot in pin.settings or []:
+        if slot.value is not None:
+            value = _chosen(slot.value, membership.user)
+            if value.organization_id != membership.organization_id:
+                raise SettingUnbound(
+                    f"The value chosen for '{slot.key}' belongs to another organization."
+                )
+            continue
         if not slot.required:
             continue
         pick = auto_pick(

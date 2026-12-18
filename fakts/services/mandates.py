@@ -412,6 +412,9 @@ def issue_mandate(
             claimant=claimant,
             expires_at=expires_at,
         )
+        if isinstance(issuer, AgentIssuer):
+            # A child binds the values its parent's grantor chose.
+            pin = pin.with_setting_values(issuer.parent.pin.setting_values())
         try:
             assert_pin_bindable(pin, grantor)
         except SettingUnbound as e:
@@ -742,7 +745,12 @@ def authenticate_key(request: MandateKeyGrantRequest) -> KeyGrant:
             client.kind = kind
             client.role = role
             client = bind_client(
-                client, manifest, mandate.membership, hub=mandate.hub, mandate=mandate
+                client,
+                manifest,
+                mandate.membership,
+                hub=mandate.hub,
+                mandate=mandate,
+                setting_picks=dict(mandate.pin.setting_values()),
             )
 
         mandate.last_used_at = timezone.now()

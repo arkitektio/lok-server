@@ -212,6 +212,8 @@ class SettingPin(BaseModel):
     key: str
     kind: str | None = None
     required: bool = False
+    value: str | None = None
+    """The value the grantor chose for it. None: Lok picks one of its kind."""
 
 
 class MandatePin(BaseModel):
@@ -264,6 +266,25 @@ class MandatePin(BaseModel):
         if self.requirements is None:
             return None
         return {r.service for r in self.requirements}
+
+    def setting_values(self) -> dict[str, str]:
+        """The values the grantor chose, by slot key."""
+        return {s.key: s.value for s in self.settings or [] if s.value}
+
+    def with_setting_values(self, chosen: dict[str, str]) -> "MandatePin":
+        """This pin with ``chosen`` on its slots that have no value yet."""
+        if not chosen or not self.settings:
+            return self
+        return self.model_copy(
+            update={
+                "settings": [
+                    s.model_copy(update={"value": chosen[s.key]})
+                    if s.value is None and s.key in chosen
+                    else s
+                    for s in self.settings
+                ]
+            }
+        )
 
     def _settings(self) -> set[tuple[str, str | None]] | None:
         """The (key, kind) slots this pin lets an app declare."""

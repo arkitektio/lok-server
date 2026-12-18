@@ -88,6 +88,14 @@ def _hub(info: Info, hub_id: strawberry.ID | None, client: models.Client) -> mod
     return hub
 
 
+@strawberry.input(description="A value you choose for one of the app's setting slots.")
+class MandateSettingPickInput:
+    key: str
+    value: strawberry.ID = strawberry.field(
+        description="One of the slot's candidates (mandateSettings)."
+    )
+
+
 @strawberry.input(
     description="Pre-authorize an agent app to issue mandate keys for a subject app, acting as you."
 )
@@ -123,6 +131,10 @@ class CreateMandateInput:
     expires_in_days: int | None = strawberry.field(
         default=None,
         description=f"The mandate (and every key issued under it) stops working after this many days (1–{services.AGENT_MANDATE_MAX_TTL.days}). Null: as long as your app.",
+    )
+    setting_picks: list[MandateSettingPickInput] = strawberry.field(
+        default_factory=list,
+        description="Values you choose for the app's setting slots. A slot left out takes the one value of its kind you may use.",
     )
 
 
@@ -175,6 +187,24 @@ class RevokeMandateInput:
     id: strawberry.ID
 
 
+def _preview(value: models.SettingValue) -> types.SettingValuePreview:
+    return types.SettingValuePreview(
+        id=strawberry.ID(str(value.pk)),
+        name=value.name,
+        secret=value.secret,
+        last4=value.last4 if value.secret else None,
+        organization_value=value.owner_id is None,
+    )
+
+
+def _picked(pin: MandatePin, picks: list[MandateSettingPickInput]) -> MandatePin:
+    chosen = {p.key: str(p.value) for p in picks}
+    unknown = sorted(set(chosen) - {s.key for s in pin.settings or []})
+    if unknown:
+        raise GraphQLError(f"The app declares no setting {', '.join(unknown)}.")
+    return pin.with_setting_values(chosen)
+
+
 def mandate_settings(
     info: Info, manifest: inputs.ManifestInput
 ) -> list[types.MandateSetting]:
@@ -191,21 +221,15 @@ def mandate_settings(
                 description=slot.description,
                 secret=slot.secret,
                 required=slot.required,
-                candidates=len(
-                    setting_services.usable_values(
+                candidates=[
+                    _preview(v)
+                    for v in setting_services.usable_values(
                         grantor.user, grantor.organization, slot.kind
                     )
-                )
+                ]
                 if slot.kind
-                else 0,
-                picked=types.SettingValuePreview(
-                    name=value.name,
-                    secret=value.secret,
-                    last4=value.last4 if value.secret else None,
-                    organization_value=value.owner_id is None,
-                )
-                if value is not None
-                else None,
+                else [],
+                picked=_preview(value) if value is not None else None,
                 ambiguous=pick.ambiguous,
                 blocks=slot.required and value is None,
             )
@@ -232,7 +256,10 @@ def create_mandate(info: Info, input: CreateMandateInput) -> types.Mandate:
             issuer=services.ClientIssuer(client=client),
             grantor=grantor,
             hub=hub,
-            pin=MandatePin.from_manifest(_manifest(input.manifest)),
+            pin=_picked(
+                MandatePin.from_manifest(_manifest(input.manifest)),
+                input.setting_picks,
+            ),
             claimant=services.AgentClaimant(
                 identifier=input.agent,
                 device_id=input.agent_device_id,

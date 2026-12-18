@@ -1003,11 +1003,16 @@ class IssuedMandateKey:
     )
 
 
-@strawberry.type(description="A setting value, as far as you may see it: never a secret's text.")
+@strawberry.type(
+    description="A setting value, as far as you may see it: never a secret's text."
+)
 class SettingValuePreview:
+    id: strawberry.ID
     name: str
     secret: bool
-    last4: str | None = strawberry.field(description="A secret value's last characters.")
+    last4: str | None = strawberry.field(
+        description="A secret value's last characters."
+    )
     organization_value: bool = strawberry.field(
         description="The organization's value, not your own."
     )
@@ -1022,13 +1027,15 @@ class MandateSetting:
     description: str | None
     secret: bool
     required: bool
-    candidates: int = strawberry.field(description="How many of your usable values fit the slot.")
+    candidates: list[SettingValuePreview] = strawberry.field(
+        description="The values of its kind you may use: pick one with createMandate's settingPicks."
+    )
     picked: SettingValuePreview | None = strawberry.field(
         description="The value the app will read as you. Null: none fits, or several do."
     )
     ambiguous: bool = strawberry.field(
-        description="Several values fit, so none is bound: keep one of that kind."
+        description="Several values fit, so none is bound unless you pick one."
     )
     blocks: bool = strawberry.field(
-        description="Required and unbound: createMandate is refused until a value fits."
+        description="Required and unbound: createMandate is refused unless you pick a value."
     )
