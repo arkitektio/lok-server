@@ -782,6 +782,27 @@ class Mutation:
     decline_device_code = strawberry_django.mutation(
         resolver=mutations.decline_device_code,
     )
+    # Return addresses of sign-ins by redirect, and locked-down mode
+    request_return_address = strawberry_django.mutation(
+        resolver=mutations.request_return_address,
+        description="Ask an admin to allow where a pending sign-in by redirect returns to.",
+    )
+    add_return_address = strawberry_django.mutation(
+        resolver=mutations.add_return_address,
+        description="Allow or block an app scheme or website origin for the organization's sign-ins (owner or admin only).",
+    )
+    decide_return_address = strawberry_django.mutation(
+        resolver=mutations.decide_return_address,
+        description="Allow, block or reopen a return address (owner or admin only).",
+    )
+    delete_return_address = strawberry_django.mutation(
+        resolver=mutations.delete_return_address,
+        description="Forget a return address (owner or admin only).",
+    )
+    set_organization_locked_down = strawberry_django.mutation(
+        resolver=mutations.set_organization_locked_down,
+        description="Turn locked-down mode on or off: only admins allow new return addresses (owner or admin only).",
+    )
     # Session revocation (the operator side of RFC 7009 /o/revoke/)
     revoke_client_sessions = strawberry_django.mutation(
         resolver=mutations.revoke_client_sessions,

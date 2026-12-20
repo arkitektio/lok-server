@@ -842,6 +842,9 @@ class ManagementOrganization:
     require_device_auth: bool | None = strawberry.field(
         description="Whether clients created in this organization must present a device_id. None/False means device auth is not required."
     )
+    locked_down: bool = strawberry.field(
+        description="Locked-down mode: only an admin may allow a new address sign-ins return to; members request one instead."
+    )
     access_token_lifetime: int | None = strawberry.field(
         description="Access-token lifetime in seconds for this organization's clients. Null means the server default (one hour). Clamped into the server's allowed range when tokens are issued."
     )
@@ -856,6 +859,9 @@ class ManagementOrganization:
     )
     invites: list["ManagementInvite"] = strawberry_django.field(
         description="the invites for this organization"
+    )
+    return_addresses: list["ManagementReturnAddress"] = strawberry_django.field(
+        description="App schemes and website origins sign-ins into this organization may (or may not) return to, and members' requests for new ones."
     )
     clients: list["ManagementClient"] = strawberry_django.field(
         description="The clients that belong to this organization"
@@ -2939,6 +2945,75 @@ class ManagementPriorAuthorization:
     )
 
 
+@strawberry.enum(description="Whether a sign-in by redirect may return to its address, for the person approving it.")
+class ReturnVerdict(str, Enum):
+    ALLOWED = "allowed"
+    APPROVER_ALLOWS = "approver_allows"
+    ADMIN_ALLOWS = "admin_allows"
+    NEEDS_ADMIN = "needs_admin"
+    BLOCKED = "blocked"
+
+
+@strawberry.enum(description="What a return address is: an app's scheme, a website's origin or the local machine.")
+class ReturnAddressKind(str, Enum):
+    SCHEME = "scheme"
+    ORIGIN = "origin"
+    LOOPBACK = "loopback"
+
+
+@strawberry.enum(description="Where an organization's return address stands.")
+class ReturnAddressState(str, Enum):
+    PENDING = "pending"
+    ALLOWED = "allowed"
+    BLOCKED = "blocked"
+
+
+@strawberry.type(
+    description=(
+        "Where a sign-in by redirect returns to, and whether it may into one organization. "
+        "ALLOWED: it may. APPROVER_ALLOWS: new to the organization; approving allows it for "
+        "the organization. ADMIN_ALLOWS: the organization is locked down and the caller, an "
+        "admin, may allow it (explicitly). NEEDS_ADMIN: an admin must allow it first; the "
+        "caller may request it. BLOCKED: an admin blocked it."
+    )
+)
+class ManagementReturnCheck:
+    kind: ReturnAddressKind
+    value: str
+    verdict: ReturnVerdict
+
+
+@strawberry_django.type(
+    fakts_models.ReturnAddressEntry,
+    pagination=True,
+    description="An app scheme or website origin sign-ins into an organization may (or may not) return to.",
+)
+class ManagementReturnAddress:
+    id: strawberry.ID
+    value: str
+    app_identifier: str
+    note: str
+    created_at: datetime.datetime
+    decided_at: datetime.datetime | None
+    organization: "ManagementOrganization"
+    requested_by: Optional["ManagementUser"]
+    decided_by: Optional["ManagementUser"]
+
+    @classmethod
+    def get_queryset(
+        cls, queryset: QuerySet[fakts_models.ReturnAddressEntry], info: Info
+    ) -> QuerySet[fakts_models.ReturnAddressEntry]:
+        return _membership_scoped(queryset, info, "organization")
+
+    @strawberry_django.field(only=["kind"])
+    def kind(self) -> ReturnAddressKind:
+        return ReturnAddressKind(self.kind)
+
+    @strawberry_django.field(only=["status"])
+    def status(self) -> ReturnAddressState:
+        return ReturnAddressState(self.status)
+
+
 @strawberry_django.type(
     fakts_models.DeviceCode,
     filters=filters.ManagementDeviceCodeFilter,
@@ -2955,6 +3030,72 @@ class ManagementDeviceCode:
         description="Whether the app asked for a pre-authorized key to the organization's mesh. "
         "Accepting with `allowIonscale` (the default) grants it."
     )
+
+    @strawberry_django.field(
+        description="How this sign-in ends: DEVICE, the device polls for it; REDIRECT, the browser returns to the app with a code."
+    )
+    def mode(self) -> str:
+        return str(self.mode).upper()
+
+    @strawberry_django.field(
+        description="Where the browser returns once a sign-in by redirect is decided (null for a device code)."
+    )
+    def redirect_uri(self) -> str | None:
+        return self.redirect_uri if self.is_redirect else None
+
+    @strawberry_django.field(
+        description=(
+            "Where to send the browser now: the redirect URI with the code once approved, "
+            "or with access_denied once declined. Null until decided, for a device code, "
+            "and for anyone but the person who approved it."
+        ),
+    )
+    def return_to(self, info: Info) -> str | None:
+        from fakts.services import device_codes
+
+        if not self.is_redirect:
+            return None
+        if not self.denied:
+            caller = _caller(info)
+            client = self.client
+            if caller is None or not client.membership_id or client.membership.user_id != caller.pk:
+                return None
+        return device_codes.return_to(self)
+
+    @strawberry_django.field(
+        description="Whether this sign-in by redirect may return to its address, if approved into the organization (null for a device code)."
+    )
+    def return_address(
+        self, info: Info, organization: strawberry.ID
+    ) -> ManagementReturnCheck | None:
+        from graphql import GraphQLError
+
+        from api.management.authz import DENIED
+        from fakts import return_addresses
+        from fakts.services.mandates import is_org_admin
+
+        if not self.is_redirect:
+            return None
+        caller = _caller(info)
+        membership = (
+            models.Membership.objects.filter(user=caller, organization_id=organization)
+            .select_related("organization")
+            .first()
+            if caller is not None
+            else None
+        )
+        if membership is None:
+            raise GraphQLError(DENIED)
+        address = return_addresses.parse_return(self.redirect_uri)
+        app_identifier = (self.staging_manifest or {}).get("identifier")
+        verdict = return_addresses.verdict(
+            address, membership.organization, is_org_admin(membership), app_identifier
+        )
+        return ManagementReturnCheck(
+            kind=ReturnAddressKind(address.kind.value),
+            value=address.value,
+            verdict=ReturnVerdict(verdict.value),
+        )
 
     @classmethod
     def get_queryset(

@@ -159,6 +159,13 @@ class DeploymentSettings(BaseModel):
         "`configure_url`; the literal `{code}` placeholder is substituted by the machine "
         "with the mesh device code.",
     )
+    return_schemes: list[str] = Field(
+        default_factory=lambda: ["pokket", "orkestrator"],
+        description="App URL schemes every organization's sign-ins by redirect may return to "
+        "without anyone allowing them: the apps this deployment ships. Anything else (another "
+        "scheme, a website's origin) is allowed per organization, by an admin when the "
+        "organization is locked down. Empty: no scheme is pre-allowed.",
+    )
     hub_configure_url: str = Field(
         default="/hubconfigure/{code}",
         description="URL template the fakts well-known advertises as the *hub* "

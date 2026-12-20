@@ -1,7 +1,7 @@
 # authapp/urls.py
 from django.urls import path
 
-from fakts.views import AppAuthorizationView, HubAuthorizationView
+from fakts.views import AppAuthorizationView, AppRedirectView, HubAuthorizationView
 
 from .views import authorize, home_view, issue_token, jwks, revoke_token, user_info
 
@@ -19,6 +19,9 @@ urlpatterns = [
     path(
         "app-authorization/", AppAuthorizationView.as_view(), name="app_authorization"
     ),
+    # Sign-in by redirect: the same registration, ending in an authorization
+    # code the browser returns to the app with (PKCE), instead of a poll.
+    path("app-redirect/", AppRedirectView.as_view(), name="app_redirect"),
     # Same pattern for whole-hub provisioning.
     path(
         "hub-authorization/", HubAuthorizationView.as_view(), name="hub_authorization"

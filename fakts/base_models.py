@@ -58,6 +58,11 @@ class WellKnownFakts(BaseModel):
     registration — the client POSTs its manifest and receives a fresh public
     `client_id` together with the `device_code`, so no client identity needs to
     exist in advance."""
+    app_redirect_endpoint: str | None = None
+    """Start a sign-in by redirect here (``AppRedirectStartRequest``): approving
+    sends the browser back to the app with an authorization code, exchanged
+    with PKCE at ``token_endpoint``. Absent on deployments without it: use the
+    device code."""
     token_endpoint: str | None = None
     """Absolute URL of the OAuth2 token endpoint. The client polls it with
     grant_type urn:ietf:params:oauth:grant-type:device_code (or, headless,
@@ -482,6 +487,31 @@ class DeviceCodeStartRequest(BaseModel):
     the well-known ``mesh_key_endpoint`` for a new one. Lives on the request, not the manifest: it is a
     property of this grant, and the whole manifest is hashed to detect a changed manifest
     (``hash_manifest``), so a new field there would invalidate existing clients."""
+
+
+class AppRedirectStartRequest(BaseModel):
+    """Start a sign-in by redirect (``/o/app-redirect/``): the authorization-code
+    flow with PKCE, for an app or website the person signs in on itself.
+
+    Like the device code it registers a public client from the manifest; unlike
+    it, approving sends the browser back to ``redirect_uri`` with a code, which
+    the app exchanges at the token endpoint with its ``code_verifier``.
+    ``redirect_uri`` is checked against the client kind here, and against the
+    organization's return addresses at approval (``fakts.return_addresses``).
+    """
+
+    manifest: Manifest
+    redirect_uri: str
+    code_challenge: str = Field(min_length=43, max_length=128)
+    code_challenge_method: Literal["S256"] = "S256"
+    """Only S256: a plain challenge is the verifier itself, on its way through the browser."""
+    state: str = Field(default="", max_length=500)
+    expiration_time_seconds: int = 600
+    requested_client_kind: enums.ClientKindVanilla = enums.ClientKindVanilla.MOBILE
+    requested_client_role: enums.ClientRoleVanilla = enums.ClientRoleVanilla.INTERFACE
+    request_public: bool = False
+    request_auth_key: bool = False
+    """As in ``DeviceCodeStartRequest``: the code exchange hands the mesh key out once."""
 
 
 class StagingAlias(BaseModel):

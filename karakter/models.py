@@ -157,6 +157,11 @@ class Organization(models.Model):
         "hour). Clamped into [MIN_ACCESS_TOKEN_EXPIRES_IN, MAX_ACCESS_TOKEN_EXPIRES_IN] at "
         "token generation, so a stale or oversized value can never outlive the cap.",
     )
+    locked_down = models.BooleanField(
+        default=False,
+        help_text="Only admins may allow a new return address for a sign-in by redirect; "
+        "everyone else requests it. Off, whoever approves such a sign-in allows its address.",
+    )
     deeplink_apps = models.JSONField(
         default=default_deeplink_apps,
         blank=True,

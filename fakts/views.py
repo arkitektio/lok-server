@@ -192,6 +192,7 @@ class WellKnownFakts(View):
                 device_authorization_endpoint=issuer_absolute_uri(
                     request, "app_authorization"
                 ),
+                app_redirect_endpoint=issuer_absolute_uri(request, "app_redirect"),
                 token_endpoint=issuer_absolute_uri(request, "token"),
                 revocation_endpoint=issuer_absolute_uri(request, "revoke"),
                 jwks_uri=issuer_absolute_uri(request, "jwks"),
@@ -283,6 +284,61 @@ class AppAuthorizationView(View):
                 ),
                 "expires_in": device_code.get_expires_in(),
                 "interval": device_code.interval,
+            }
+        )
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class AppRedirectView(View):
+    """Start a sign-in by redirect, served at /o/app-redirect/: authorization
+    code with PKCE for an app or website the person signs in on itself.
+
+    Like /o/app-authorization/ it takes a manifest and registers a public
+    client; the person approves on the same configure page. Approving sends
+    the browser back to ``redirect_uri`` with a code, ``state`` and ``iss``,
+    and the app exchanges the code (``grant_type=authorization_code`` with its
+    ``code_verifier``) at the token endpoint, which answers with tokens and its
+    services, as the device code's does. Nothing is polled.
+    """
+
+    def post(
+        self, request: HttpRequest, *args: object, **kwargs: object
+    ) -> HttpResponse:
+        from fakts.return_addresses import InvalidReturn
+
+        if is_throttled(request, "authorization", AUTHORIZATION_LIMIT_PER_MINUTE):
+            return throttled_response()
+
+        start, err = _parse(request, base_models.AppRedirectStartRequest)
+        if err:
+            return err
+
+        base_domain = issuer_base_url(request)
+        try:
+            device_code = device_codes.start_redirect_code(start, issuer=base_domain)
+        except InvalidReturn as e:
+            return _error(ERROR_INVALID_REQUEST, "Invalid redirect_uri", details=[{"msg": str(e)}])
+        except device_codes.LogoDownloadError as e:
+            return _error(
+                ERROR_INVALID_REQUEST,
+                "Error downloading logo",
+                details=[{"msg": str(e)}],
+            )
+
+        device_codes.purge_expired_device_codes()
+        device_codes.purge_spent_redirect_codes()
+
+        configure_template = _absolute_configure_url(
+            settings.DEPLOYMENT_CONFIGURE_URL, base_domain
+        )
+        return JsonResponse(
+            {
+                "status": "granted",
+                "client_id": device_code.client.client_id,
+                "authorization_url": configure_template.replace("{code}", device_code.code),
+                "token_endpoint": issuer_absolute_uri(request, "token"),
+                "issuer": base_domain,
+                "expires_in": device_code.get_expires_in(),
             }
         )
 

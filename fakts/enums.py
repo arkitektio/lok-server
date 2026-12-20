@@ -96,6 +96,28 @@ class DeviceCodeKindChoices(TextChoices):
     HUB = "hub", "HUB (a whole-hub provisioning)"
 
 
+class DeviceCodeModeChoices(TextChoices):
+    """How a staged app authorization ends: the device polls for it, or the browser returns with a code."""
+
+    DEVICE = "device", "DEVICE (the device polls the token endpoint)"
+    REDIRECT = "redirect", "REDIRECT (the browser returns to the app with an authorization code)"
+
+
+class ReturnAddressKindChoices(TextChoices):
+    """What an organization's return address is."""
+
+    SCHEME = "scheme", "SCHEME (an app's URL scheme)"
+    ORIGIN = "origin", "ORIGIN (a website's https origin)"
+
+
+class ReturnAddressStatus(TextChoices):
+    """Where a return address stands in its organization."""
+
+    PENDING = "pending", "PENDING (requested, waiting for an admin)"
+    ALLOWED = "allowed", "ALLOWED (sign-ins may return here)"
+    BLOCKED = "blocked", "BLOCKED (sign-ins may not return here)"
+
+
 class ClientRoleChoices(TextChoices):
     """The operational role of a client, orthogonal to its kind (auth flow)."""
 

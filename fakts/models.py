@@ -1146,6 +1146,39 @@ class DeviceCode(models.Model):
         "the burned code.",
     )
 
+    mode = TextChoicesField(
+        choices_enum=enums.DeviceCodeModeChoices,
+        default=enums.DeviceCodeModeChoices.DEVICE.value,
+        help_text="DEVICE: the device polls `secret` at the token endpoint. REDIRECT: approving "
+        "mints an authorization code the browser returns to `redirect_uri` with.",
+    )
+    redirect_uri = models.TextField(
+        default="", blank=True, help_text="REDIRECT: where the browser returns, exactly as the app registered it."
+    )
+    redirect_state = models.CharField(
+        max_length=500, default="", blank=True, help_text="REDIRECT: the app's `state`, returned with the code."
+    )
+    redirect_issuer = models.TextField(
+        default="",
+        blank=True,
+        help_text="REDIRECT: the issuer the app started at, returned as `iss` (RFC 9207) so an app "
+        "signing in to several deployments knows which one answered.",
+    )
+    code_challenge = models.CharField(max_length=128, default="", blank=True)
+    code_challenge_method = models.CharField(max_length=10, default="", blank=True)
+    issued_code = models.CharField(
+        max_length=120,
+        null=True,
+        blank=True,
+        unique=True,
+        help_text="REDIRECT: the authorization code minted at accept. The code grant finds the "
+        "mesh key here, and burns this row with the code.",
+    )
+
+    @property
+    def is_redirect(self) -> bool:
+        return self.mode == enums.DeviceCodeModeChoices.REDIRECT.value
+
     @property
     def manifest_as_model(self) -> base_models.Manifest:
         return base_models.Manifest(**self.staging_manifest)
@@ -2256,3 +2289,45 @@ class SettingBinding(models.Model):
 
     def __str__(self) -> str:
         return f"{self.key} -> {self.value_id}"
+
+
+class ReturnAddressEntry(models.Model):
+    """One of an organization's return addresses: an app scheme or a website's
+    origin a sign-in by redirect may return to (see ``fakts.return_addresses``).
+
+    ``pending`` entries are requests (from a member of a locked-down
+    organization), ``allowed`` ones pass, ``blocked`` ones refuse even where
+    anyone could otherwise allow them. ``app_identifier`` narrows an entry to one
+    app; empty, it is for every app.
+    """
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="return_addresses"
+    )
+    kind = TextChoicesField(choices_enum=enums.ReturnAddressKindChoices)
+    value = models.CharField(max_length=300, help_text="`pokket`, or `https://lab.example.org`.")
+    app_identifier = models.CharField(max_length=1000, default="", blank=True)
+    status = TextChoicesField(
+        choices_enum=enums.ReturnAddressStatus,
+        default=enums.ReturnAddressStatus.PENDING.value,
+    )
+    note = models.TextField(default="", blank=True)
+    requested_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "kind", "value", "app_identifier"],
+                name="unique_return_address_per_org",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.value} ({self.status}) in {self.organization_id}"

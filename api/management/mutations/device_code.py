@@ -15,9 +15,11 @@ from api.management.authz import (
     get_user,
 )
 from api.management.device_code_authz import resolve_device_code_with_proof
-from fakts import logic
+from fakts import logic, return_addresses
 from fakts import models as fakts_models
+from fakts.services import device_codes
 from fakts.services import settings as setting_services
+from fakts.services.mandates import is_org_admin
 from fakts.services.hub_visibility import assert_visible
 from karakter import models as karakter_models
 from karakter.collaboration_grants import granted_hub_ids, mesh_hub_ids
@@ -64,6 +66,10 @@ class AcceptDeviceCodeInput:
     setting_bindings: list[SettingBindingPickInput] = strawberry.field(
         default_factory=list,
         description="Picks for the app's setting slots. A slot left out is bound automatically; one picked with neither a value nor a new value stays unbound.",
+    )
+    allow_return_address: bool = strawberry.field(
+        default=False,
+        description="For a sign-in by redirect into a locked-down organization: allow its return address for the organization (admins only, see `returnAddress`). Elsewhere approving a new address allows it anyway.",
     )
 
 
@@ -116,6 +122,8 @@ def accept_device_code(
             raise GraphQLError(DENIED)
         allow_mesh = hub.pk in mesh_hub_ids(membership)
 
+    allow_return = _check_return(device_code, membership, input.allow_return_address)
+
     # One transaction for approve + mesh key: `validate_device_code` makes the
     # code redeemable (the device is polling /o/token/), and redemption burns the
     # code. Committing the approval before the key was minted let the poll win
@@ -141,7 +149,49 @@ def accept_device_code(
         if input.allow_ionscale and device_code.request_auth_key and allow_mesh:
             _grant_mesh_key(device_code, user, organization)
 
+        if device_code.is_redirect:
+            if allow_return is not None:
+                return_addresses.allow(organization, allow_return, as_model(user))
+            device_codes.mint_redirect_code(validate_device_code)
+
     return validate_device_code.client
+
+
+def _check_return(
+    device_code: fakts_models.DeviceCode,
+    membership: karakter_models.Membership,
+    allow: bool,
+) -> return_addresses.ReturnAddress | None:
+    """Refuse a sign-in by redirect that may not return to its address in this
+    organization; the address to allow for it on approval, if it is new there."""
+    if not device_code.is_redirect:
+        return None
+    address = return_addresses.parse_return(device_code.redirect_uri)
+    verdict = return_addresses.verdict(
+        address,
+        membership.organization,
+        is_org_admin(membership),
+        (device_code.staging_manifest or {}).get("identifier"),
+    )
+    V = return_addresses.Verdict
+    if verdict is V.BLOCKED:
+        raise GraphQLError(
+            f"An admin of this organization blocked sign-ins returning to {address.value}."
+        )
+    if verdict is V.NEEDS_ADMIN:
+        raise GraphQLError(
+            f"{address.value} is new to this organization, and only an admin may allow it. "
+            "Request it, and sign in again once an admin has."
+        )
+    if verdict is V.APPROVER_ALLOWS and membership.is_scoped:
+        raise GraphQLError(
+            f"{address.value} is new to this organization, and a guest cannot allow it."
+        )
+    if verdict is V.ADMIN_ALLOWS and not allow:
+        raise GraphQLError(
+            f"{address.value} is new to this organization: allow it for the organization to approve."
+        )
+    return None if verdict is V.ALLOWED else address
 
 
 def _setting_picks(

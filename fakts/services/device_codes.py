@@ -207,3 +207,110 @@ def validate_device_code(
     device_code.granted_scope = client.scope
     device_code.save()
     return device_code
+
+
+# --- sign-in by redirect ----------------------------------------------------
+
+
+def start_redirect_code(
+    start: base_models.AppRedirectStartRequest, issuer: str
+) -> models.DeviceCode:
+    """Stage a sign-in by redirect: the same staged client and approval page as
+    the device code, ending in an authorization code instead of a poll.
+
+    The redirect URI is checked against the client kind here; against the
+    organization's return addresses only at approval, once one is picked.
+    """
+    from fakts.return_addresses import check_kind
+
+    check_kind(start.redirect_uri, start.requested_client_kind.value)
+    manifest = start.manifest
+    try:
+        download_logo(manifest.logo) if manifest.logo else None
+    except Exception as e:
+        raise LogoDownloadError(str(e)) from e
+
+    client = create_public_client(
+        kind=start.requested_client_kind.value,
+        role=start.requested_client_role.value,
+        redirect_uris=[start.redirect_uri.strip()],
+        public=start.request_public,
+    )
+    return models.DeviceCode.objects.create(
+        kind=enums.DeviceCodeKindChoices.APP.value,
+        mode=enums.DeviceCodeModeChoices.REDIRECT.value,
+        code=create_device_code(),
+        secret=create_challenge_code(),
+        client=client,
+        staging_manifest=manifest.model_dump(mode="json"),
+        expires_at=_expires_at(start.expiration_time_seconds),
+        request_auth_key=start.request_auth_key,
+        redirect_uri=start.redirect_uri.strip(),
+        redirect_state=start.state,
+        redirect_issuer=issuer,
+        code_challenge=start.code_challenge,
+        code_challenge_method=start.code_challenge_method,
+    )
+
+
+def mint_redirect_code(device_code: models.DeviceCode) -> str:
+    """After approval: the authorization code the browser returns with.
+
+    Written as the code grant's own ``save_authorization_code`` writes it (the
+    approving membership, the exact redirect URI, the PKCE challenge), so the
+    exchange at ``/o/token/`` is the standard grant, PKCE and redirect URI
+    matching included.
+    """
+    from authlib.common.security import generate_token
+
+    from authapp.models import AuthorizationCode
+
+    client = device_code.client
+    code = generate_token(48)
+    AuthorizationCode.objects.create(
+        code=code,
+        client_id=client.client_id,
+        redirect_uri=device_code.redirect_uri,
+        scope=device_code.granted_scope,
+        membership=client.membership,
+        code_challenge=device_code.code_challenge,
+        code_challenge_method=device_code.code_challenge_method,
+    )
+    device_code.issued_code = code
+    device_code.save(update_fields=["issued_code"])
+    return code
+
+
+def return_to(device_code: models.DeviceCode) -> str | None:
+    """Where the browser goes once a sign-in by redirect is decided: the app's
+    redirect URI with the code (or ``access_denied``), its ``state`` and the
+    issuer. The client id goes along: approving an app again may keep its
+    earlier client, which is then the one the code belongs to."""
+    from urllib.parse import urlencode, urlsplit, urlunsplit
+
+    if not device_code.is_redirect:
+        return None
+    if device_code.denied:
+        params = {"error": "access_denied", "error_description": "The sign-in was declined."}
+    elif device_code.issued_code:
+        params = {"code": device_code.issued_code, "client_id": device_code.client.client_id}
+    else:
+        return None
+    if device_code.redirect_state:
+        params["state"] = device_code.redirect_state
+    if device_code.redirect_issuer:
+        params["iss"] = device_code.redirect_issuer
+    parts = urlsplit(device_code.redirect_uri)
+    query = "&".join(filter(None, [parts.query, urlencode(params)]))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
+
+
+def purge_spent_redirect_codes() -> int:
+    """Delete redirect sign-ins approved but never exchanged, once their code is past use."""
+    cutoff = timezone.now() - datetime.timedelta(minutes=15)
+    deleted, _ = models.DeviceCode.objects.filter(
+        mode=enums.DeviceCodeModeChoices.REDIRECT.value,
+        expires_at__lt=cutoff,
+        client__membership__isnull=False,
+    ).delete()
+    return deleted

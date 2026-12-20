@@ -58,6 +58,8 @@ DEPLOYMENT_DESCRIPTION = conf.deployment.description
 # URL template advertised as the fakts well-known `configure` endpoint (see the
 # WellKnownFakts view, which resolves it to an absolute URL for the client).
 DEPLOYMENT_CONFIGURE_URL = conf.deployment.configure_url
+# App schemes every organization's sign-ins by redirect may return to (fakts.return_addresses).
+FAKTS_RETURN_SCHEMES = [scheme.strip().lower() for scheme in conf.deployment.return_schemes if scheme.strip()]
 # URL template advertised as the fakts well-known `mesh_configure` endpoint.
 DEPLOYMENT_MESH_CONFIGURE_URL = conf.deployment.mesh_configure_url
 # URL template advertised as the fakts well-known `hub_configure` endpoint.

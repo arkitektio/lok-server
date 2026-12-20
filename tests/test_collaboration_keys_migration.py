@@ -46,16 +46,38 @@ def at_0004(transactional_db: None) -> Iterator[None]:
 def test_each_old_collaboration_becomes_one_of_its_organization(
     at_0004: None,
 ) -> None:
-    # Users, organizations, hubs and instances look the same before and after: today's
-    # factories make them. The two tables 0005 changes are written with 0004's models.
-    lab = factories.make_organization()
-    i1 = factories.make_service_instance(hub=factories.make_hub(organization=lab))
-    i2 = factories.make_service_instance(hub=i1.hub)
-    other = factories.make_organization()
-    j1 = factories.make_service_instance(hub=factories.make_hub(organization=other))
-    visitors = [factories.make_user() for _ in range(3)]
-
+    # Hubs and instances look the same before and after: today's factories make them.
+    # Organizations gained columns since 0004 (and a new user gets one by signal), so
+    # users and organizations are written with 0004's models, as are the two tables
+    # 0005 changes.
     old = _executor().loader.project_state(BEFORE).apps
+    made = iter(range(10_000))
+
+    def make_user() -> models.User:
+        n = next(made)
+        row = old.get_model("karakter", "User").objects.create(
+            username=f"mig-user{n}", email=f"mig-user{n}@example.com"
+        )
+        return models.User.objects.only("id").get(pk=row.pk)
+
+    def make_organization() -> models.Organization:
+        owner = make_user()
+        n = next(made)
+        row = old.get_model("karakter", "Organization").objects.create(
+            owner_id=owner.pk, slug=f"mig{n}", name=f"Mig{n}"
+        )
+        return models.Organization(pk=row.pk, owner=owner, slug=row.slug, name=row.name)
+
+    lab = make_organization()
+    release = factories.make_service_release(service=factories.make_service(organization=lab))
+    i1 = factories.make_service_instance(hub=factories.make_hub(organization=lab), release=release)
+    i2 = factories.make_service_instance(hub=i1.hub, release=release)
+    other = make_organization()
+    j1 = factories.make_service_instance(
+        hub=factories.make_hub(organization=other), release=release
+    )
+    visitors = [make_user() for _ in range(3)]
+
     Membership = old.get_model("karakter", "Membership")
     Grant = old.get_model("karakter", "CollaborationGrant")
     Invite = old.get_model("karakter", "Invite")

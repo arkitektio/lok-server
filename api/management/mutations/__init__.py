@@ -23,6 +23,13 @@ from .device_code import (
     accept_device_code,
     decline_device_code,
 )
+from .return_address import (
+    add_return_address,
+    decide_return_address,
+    delete_return_address,
+    request_return_address,
+    set_organization_locked_down,
+)
 from .device_group import (
     add_device_to_group,
     create_device_group,
@@ -193,4 +200,9 @@ __all__ = [
     "update_organization_profile",
     "update_profile",
     "update_role_set",
+    "add_return_address",
+    "decide_return_address",
+    "delete_return_address",
+    "request_return_address",
+    "set_organization_locked_down",
 ]

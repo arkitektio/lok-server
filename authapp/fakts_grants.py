@@ -164,7 +164,10 @@ class FaktsDeviceCodeGrant(FaktsEnvelopeMixin, DeviceCodeGrant):
         from fakts import models as fakts_models
 
         try:
-            return fakts_models.DeviceCode.objects.get(secret=device_code)
+            # A sign-in by redirect ends in a code, never in a poll.
+            return fakts_models.DeviceCode.objects.exclude(
+                mode=fakts_models.enums.DeviceCodeModeChoices.REDIRECT.value
+            ).get(secret=device_code)
         except fakts_models.DeviceCode.DoesNotExist:
             return None
 

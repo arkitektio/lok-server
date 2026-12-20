@@ -7,3 +7,8 @@ class FaktsConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "fakts"
+
+    def ready(self) -> None:
+        from fakts import cors
+
+        cors.connect()

@@ -182,10 +182,24 @@ class AuthorizationCodeGrant(FaktsEnvelopeMixin, grants.AuthorizationCodeGrant):
         # receive their instances through the standard code flow (this replaced
         # the org-less /f/retrieve/ handout). The id_token hook runs inside
         # super(), so appending afterwards is safe.
+        code = getattr(self.request, "authorization_code", None)
         status, token, headers = super().create_token_response()
         if status == 200:
             self.append_fakts_envelope(token)
+            if code is not None:
+                self._finish_redirect_sign_in(token, code.code)
         return status, token, headers
+
+    def _finish_redirect_sign_in(self, token: dict, code: str) -> None:
+        """A sign-in by redirect (``/o/app-redirect/``) gets its mesh key here,
+        once, as the device code's poll does; and its staged row goes with it."""
+        from fakts.models import DeviceCode
+
+        sign_in = DeviceCode.objects.filter(issued_code=code).select_related("auth_key").first()
+        if sign_in is None:
+            return
+        self.append_mesh_key(token, sign_in.auth_key)
+        sign_in.delete()
 
 
 class RefreshTokenGrant(FaktsEnvelopeMixin, grants.RefreshTokenGrant):
