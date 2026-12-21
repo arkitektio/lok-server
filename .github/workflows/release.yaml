@@ -71,6 +71,33 @@ jobs:
           commit: false
           changelog: false
 
+      # The GraphQL schema this release serves, as files on the Release (<name>.graphql):
+      # a client (pokket, orkestrator) generates its types from the schema of the version
+      # it targets, instead of from whatever a running hub happens to serve. Rendered from
+      # the released commit with the test settings: building the schema needs no database.
+      - name: Attach the GraphQL schema to the Release
+        if: steps.release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          DJANGO_SETTINGS_MODULE: lok_server.settings_test
+          # name=module, one per schema the service serves.
+          SCHEMAS: "lok=lok_server.schema lok-management=api.management.schema"
+        run: |
+          mkdir -p dist/schema
+          uv run python - <<'PY'
+          import importlib, os, pathlib
+
+          import django
+
+          django.setup()
+          for entry in os.environ["SCHEMAS"].split():
+              name, module = entry.split("=")
+              sdl = str(importlib.import_module(module).schema).strip() + "\n"
+              pathlib.Path("dist/schema", f"{name}.graphql").write_text(sdl)
+          PY
+          gh release upload "$TAG" dist/schema/*.graphql --clobber
+
       # Append the Docker image pull instructions and a contributors list to the
       # freshly-created Release. This only needs the version + git history, so it
       # does not wait on the image build — the docker job (and its registry tags)
@@ -82,6 +109,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
           VERSION: ${{ steps.release.outputs.version }}
           BRANCH: ${{ github.ref_name }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           # Moving channel tag that tracks this release line.
           case "$BRANCH" in
@@ -99,6 +127,12 @@ jobs:
             printf '## Docker image\n\n'
             printf '```sh\ndocker pull jhnnsrs/lok:%s\n```\n\n' "$VERSION"
             printf 'Also published as `jhnnsrs/lok:%s`.\n\n' "$channel"
+            printf '## GraphQL schema\n\n'
+            for file in dist/schema/*.graphql; do
+              name="$(basename "$file")"
+              printf -- '- [`%s`](%s/releases/download/%s/%s)\n' "$name" "$REPO_URL" "$TAG" "$name"
+            done
+            printf '\n'
             printf '## Contributors\n\n%s\n' "$contributors"
           } | gh release edit "$TAG" --notes-file -
 
