@@ -12,7 +12,7 @@ from fakts.models import Client
 from karakter.models import Membership
 
 from .fakts_grants import FaktsEnvelopeMixin, TokenResponse
-from .models import AuthorizationCode, OAuth2Token, UsedNonce
+from .models import AuthorizationCode, OAuth2Token, UsedNonce, now_timestamp
 from .oidc_claims import build_claims
 
 logger = logging.getLogger(__name__)
@@ -226,6 +226,25 @@ class RefreshTokenGrant(FaktsEnvelopeMixin, grants.RefreshTokenGrant):
         if item.is_refresh_token_active():
             return item
 
+        # A retry, not a leak: a phone that lost the answer to its refresh (a
+        # dropped connection, an app killed mid-request) has only the token it
+        # sent, and sends it again. Within a short window after the rotation it
+        # is given that answer again, the same live tokens, minted once; the
+        # chain stays one chain. Revoked by anything but rotation (a sign-out,
+        # a revocation, a detected leak) the chain has no live token, and
+        # this finds none.
+        if item.revoked:
+            successor = self.rotated_successor(item)
+            if successor is not None:
+                self.resend = successor
+                logger.info(
+                    "Refresh token for client %s replayed %ss after its rotation; "
+                    "resending the rotated tokens.",
+                    item.client_id,
+                    now_timestamp() - successor.issued_at,
+                )
+                return item
+
         # Reuse detection (RFC 9700 §4.14.2). Rotation already revoked this row
         # when it was consumed, and replaying it was rejected — but rejection
         # was the end of it, so the *legitimate* chain kept working and the
@@ -259,6 +278,31 @@ class RefreshTokenGrant(FaktsEnvelopeMixin, grants.RefreshTokenGrant):
                 revoked_count,
             )
         return None
+
+    # How long after a rotation the spent refresh token still gets the answer
+    # it was rotated into. Long enough for a phone to retry after a dropped
+    # response, short enough that a stolen spent token is worth little.
+    REPLAY_GRACE_SECONDS = 120
+    resend: OAuth2Token | None = None
+
+    def rotated_successor(self, item: OAuth2Token) -> OAuth2Token | None:
+        """The live token ``item`` was rotated into moments ago, if there is one."""
+        now = now_timestamp()
+        successor = (
+            OAuth2Token.objects.filter(
+                client_id=item.client_id,
+                chain_started_at=item.chain_started_at,
+                revoked=False,
+                issued_at__gte=max(item.issued_at, now - self.REPLAY_GRACE_SECONDS),
+                refresh_token__isnull=False,
+            )
+            .exclude(pk=item.pk)
+            .order_by("-issued_at", "-pk")
+            .first()
+        )
+        if successor is None or not successor.is_refresh_token_active():
+            return None
+        return successor
 
     def authenticate_user(self, credential: OAuth2Token) -> Membership:
         return credential.user
@@ -300,6 +344,18 @@ class RefreshTokenGrant(FaktsEnvelopeMixin, grants.RefreshTokenGrant):
         # then append the fakts envelope — a fakts client's hourly refresh
         # re-renders its instances (aliases are host-aware), so configuration
         # drift propagates without re-approval.
+        if self.resend is not None:
+            # The answer the client lost, again: nothing is minted or revoked.
+            live = self.resend
+            token = {
+                "token_type": live.token_type,
+                "access_token": live.access_token,
+                "refresh_token": live.refresh_token,
+                "expires_in": max(live.get_expires_at() - now_timestamp(), 0),
+                "scope": live.scope,
+            }
+            self.append_fakts_envelope(token)
+            return 200, token, self.TOKEN_RESPONSE_HEADER
         manifest_status = self.adopt_offered_manifest()
         status, token, headers = super().create_token_response()
         if status == 200 and manifest_status == "approval_required":

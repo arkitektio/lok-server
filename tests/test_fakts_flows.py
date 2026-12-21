@@ -232,7 +232,8 @@ def test_refresh_rotates_and_rerenders_instances(client: Client) -> None:
     old_row = OAuth2Token.objects.get(access_token=token["access_token"])
     assert old_row.revoked
 
-    # And cannot be used again.
+    # Sent again at once (an answer lost on the way), it gets the same answer:
+    # nothing new is minted, and the rotated token stays the live one.
     replay = client.post(
         reverse("token"),
         data={
@@ -242,7 +243,45 @@ def test_refresh_rotates_and_rerenders_instances(client: Client) -> None:
         },
         secure=True,
     )
-    assert replay.status_code == 400
+    assert replay.status_code == 200
+    assert replay.json()["refresh_token"] == refreshed["refresh_token"]
+    assert replay.json()["access_token"] == refreshed["access_token"]
+    assert "instances" in replay.json()
+    assert not OAuth2Token.objects.get(refresh_token=refreshed["refresh_token"]).revoked
+
+    # Past the grace window it is a spent token: rejected, and the chain with it.
+    OAuth2Token.objects.filter(pk=old_row.pk).update(issued_at=old_row.issued_at - 1000)
+    OAuth2Token.objects.filter(refresh_token=refreshed["refresh_token"]).update(
+        issued_at=old_row.issued_at - 600
+    )
+    late = client.post(
+        reverse("token"),
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": token["refresh_token"],
+            "client_id": body["client_id"],
+        },
+        secure=True,
+    )
+    assert late.status_code == 400
+    assert OAuth2Token.objects.get(refresh_token=refreshed["refresh_token"]).revoked
+
+
+@pytest.mark.django_db
+def test_a_spent_refresh_token_of_a_signed_out_chain_gets_nothing(client: Client) -> None:
+    body = _start(client)
+    _accept(models.DeviceCode.objects.get(secret=body["device_code"]))
+    token = _poll(client, body["device_code"], body["client_id"]).json()
+    refresh = lambda value: client.post(  # noqa: E731
+        reverse("token"),
+        data={"grant_type": "refresh_token", "refresh_token": value, "client_id": body["client_id"]},
+        secure=True,
+    )
+    refreshed = refresh(token["refresh_token"]).json()
+    # Signed out: every token of the chain revoked.
+    OAuth2Token.objects.filter(client_id=body["client_id"]).update(revoked=True)
+    assert refresh(token["refresh_token"]).status_code == 400
+    assert refresh(refreshed["refresh_token"]).status_code == 400
 
 
 @pytest.mark.django_db
