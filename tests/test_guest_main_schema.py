@@ -19,7 +19,7 @@ DIRECTORY = """
 query {
   users { id email }
   organizations { users { id } memberships { user { id } } }
-  hubs { id }
+  hubs { id instances { id } }
   devices { id }
   clients { id }
 }
@@ -30,6 +30,7 @@ def _setup(guest: bool) -> tuple[HttpContext, dict[str, str]]:
     organization = factories.make_organization()
     factories.make_membership(user=organization.owner, organization=organization)
     hub = factories.make_hub(organization=organization)
+    factories.make_service_instance(hub=hub)
     other_hub = factories.make_hub(organization=organization)
     foreign_hub = factories.make_hub()  # another organization's
     colleague = factories.make_membership(organization=organization)
@@ -81,6 +82,7 @@ async def test_a_guest_sees_themselves_and_the_organizations_hubs_only() -> None
     assert sorted(h["id"] for h in data["hubs"]) == sorted(
         [ids["hub"], ids["other_hub"]]
     )
+    assert not any(h["instances"] for h in data["hubs"]), "nor what the hubs run"
     assert data["devices"] == []
     assert data["clients"] == []
 
@@ -96,4 +98,5 @@ async def test_a_full_member_still_sees_the_organization() -> None:
     assert ids["colleague"] in {m["user"]["id"] for m in org["memberships"]}
     assert {ids["hub"], ids["other_hub"]} <= {h["id"] for h in data["hubs"]}
     assert ids["foreign_hub"] not in {h["id"] for h in data["hubs"]}
+    assert {h["id"]: len(h["instances"]) for h in data["hubs"]}[ids["hub"]] == 1
     assert ids["colleague_client"] in {c["id"] for c in data["clients"]}

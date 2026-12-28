@@ -115,6 +115,10 @@ class Hub:
         description="The hub node's MagicDNS name (or mesh IP), as last reported by the hub. Empty when unknown or off the mesh."
     )
 
+    instances: list["ServiceInstance"] = strawberry_django.field(
+        description="The service instances the hub runs, whether or not it ever reported its health. Empty for a guest."
+    )
+
     @strawberry_django.field(
         description="Whether the hub reported its health within the last three reporting intervals."
     )
